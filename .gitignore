@@ -1,0 +1,6 @@
+__pycache__/
+*.py[cod]
+.privacy-blocklist.local
+*.wav
+*.log
+.DS_Store

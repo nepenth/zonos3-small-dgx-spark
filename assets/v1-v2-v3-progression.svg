@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="580" viewBox="0 0 1200 580">
+  <rect width="1200" height="580" rx="22" fill="#0b1120"/>
+  <text x="56" y="54" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" letter-spacing="2" fill="#38bdf8">RECIPE EVOLUTION · MEASURED ON GB10 SM121 (TP1, 44.1 kHz, Q8_0 + STOCK NVFP4)</text>
+  <text x="56" y="96" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="34" font-weight="800" fill="#f8fafc">Recipe v1 → v2 → v3 Progression</text>
+
+  <!-- Legend -->
+  <g transform="translate(830,76)" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="600">
+    <rect x="0" y="0" width="14" height="14" rx="3" fill="#475569"/>
+    <text x="22" y="12" fill="#cbd5e1">Recipe v1</text>
+    <rect x="115" y="0" width="14" height="14" rx="3" fill="#38bdf8"/>
+    <text x="137" y="12" fill="#cbd5e1">Recipe v2</text>
+    <rect x="230" y="0" width="14" height="14" rx="3" fill="#34d399"/>
+    <text x="252" y="12" fill="#f8fafc">Recipe v3</text>
+  </g>
+
+  <!-- Panel 1: Steady Decode Step (ms) -->
+  <g transform="translate(56,134)">
+    <rect width="528" height="190" rx="14" fill="#0f172a" stroke="#1e293b" stroke-width="1.5"/>
+    <text x="24" y="34" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#f8fafc">Steady Decode Step (lower is faster)</text>
+    <text x="504" y="34" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="700" fill="#34d399">1.80× faster</text>
+
+    <text x="24" y="76" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#94a3b8">v1</text>
+    <rect x="64" y="59" width="350" height="24" rx="6" fill="#475569"/>
+    <text x="426" y="76" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="700" fill="#cbd5e1">37.16 ms</text>
+
+    <text x="24" y="116" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#94a3b8">v2</text>
+    <rect x="64" y="99" width="214" height="24" rx="6" fill="#38bdf8"/>
+    <text x="290" y="116" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="700" fill="#bae6fd">22.74 ms</text>
+
+    <text x="24" y="156" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#f8fafc">v3</text>
+    <rect x="64" y="139" width="195" height="24" rx="6" fill="#34d399"/>
+    <text x="271" y="156" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="800" fill="#6ee7b7">20.69 ms (0.310 RTF)</text>
+  </g>
+
+  <!-- Panel 2: Backbone Decode Microbench (ms) -->
+  <g transform="translate(616,134)">
+    <rect width="528" height="190" rx="14" fill="#0f172a" stroke="#1e293b" stroke-width="1.5"/>
+    <text x="24" y="34" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#f8fafc">48L Backbone Decode Microbench</text>
+    <text x="504" y="34" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="700" fill="#34d399">-26.5% (-5.4 ms)</text>
+
+    <text x="24" y="76" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#94a3b8">v1</text>
+    <rect x="64" y="59" width="350" height="24" rx="6" fill="#475569"/>
+    <text x="426" y="76" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="700" fill="#cbd5e1">20.47 ms</text>
+
+    <text x="24" y="116" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#94a3b8">v2</text>
+    <rect x="64" y="99" width="289" height="24" rx="6" fill="#38bdf8"/>
+    <text x="365" y="116" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="700" fill="#bae6fd">16.92 ms</text>
+
+    <text x="24" y="156" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#f8fafc">v3</text>
+    <rect x="64" y="139" width="257" height="24" rx="6" fill="#34d399"/>
+    <text x="333" y="156" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="800" fill="#6ee7b7">15.05 ms (min 14.99)</text>
+  </g>
+
+  <!-- Panel 3: Streaming TTFA (ms) -->
+  <g transform="translate(56,348)">
+    <rect width="528" height="190" rx="14" fill="#0f172a" stroke="#1e293b" stroke-width="1.5"/>
+    <text x="24" y="34" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#f8fafc">Warm Streaming TTFA (lower is faster)</text>
+    <text x="504" y="34" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="700" fill="#a78bfa">-189.9 ms (-29.1%)</text>
+
+    <text x="24" y="76" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#94a3b8">v1</text>
+    <rect x="64" y="59" width="350" height="24" rx="6" fill="#475569"/>
+    <text x="426" y="76" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="700" fill="#cbd5e1">652.4 ms</text>
+
+    <text x="24" y="116" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#94a3b8">v2</text>
+    <rect x="64" y="99" width="261" height="24" rx="6" fill="#38bdf8"/>
+    <text x="337" y="116" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="700" fill="#bae6fd">486.7 ms</text>
+
+    <text x="24" y="156" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#f8fafc">v3</text>
+    <rect x="64" y="139" width="248" height="24" rx="6" fill="#34d399"/>
+    <text x="324" y="156" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="800" fill="#6ee7b7">462.5 ms</text>
+  </g>
+
+  <!-- Panel 4: Short-Clip RTF -->
+  <g transform="translate(616,348)">
+    <rect width="528" height="190" rx="14" fill="#0f172a" stroke="#1e293b" stroke-width="1.5"/>
+    <text x="24" y="34" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#f8fafc">Short-Clip Total RTF (~4 s, lower is faster)</text>
+    <text x="504" y="34" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="700" fill="#fbbf24">1.70× faster</text>
+
+    <text x="24" y="76" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#94a3b8">v1</text>
+    <rect x="64" y="59" width="350" height="24" rx="6" fill="#475569"/>
+    <text x="426" y="76" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="700" fill="#cbd5e1">0.704 RTF</text>
+
+    <text x="24" y="116" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#94a3b8">v2</text>
+    <rect x="64" y="99" width="223" height="24" rx="6" fill="#38bdf8"/>
+    <text x="299" y="116" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="700" fill="#bae6fd">0.449 RTF</text>
+
+    <text x="24" y="156" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" fill="#f8fafc">v3</text>
+    <rect x="64" y="139" width="205" height="24" rx="6" fill="#34d399"/>
+    <text x="281" y="156" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="13" font-weight="800" fill="#6ee7b7">0.413 RTF</text>
+  </g>
+
+  <text x="56" y="560" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" fill="#64748b">Key v3 wins: fused route_latent Triton kernel · single-pass online-softmax AttnRes+add+bank-store · Stage-0 1-kernel RoPE+KV+attn · ConvNeXt DW7 Triton · 0 B MoE prep owners (-1,712.9 MiB)</text>
+</svg>

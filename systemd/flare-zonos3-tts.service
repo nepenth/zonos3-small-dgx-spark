@@ -1,0 +1,23 @@
+[Unit]
+Description=Hyperflare ZONOS3-Small native TP1 streaming TTS (Recipe v3, 44.1 kHz)
+After=network-online.target flare-rank1.service
+Wants=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=flare
+Group=flare
+WorkingDirectory=/var/lib/flare
+Environment=HOME=/var/lib/flare
+Environment=XDG_CACHE_HOME=/var/cache/zonos3-small
+LimitNOFILE=1048576
+LimitMEMLOCK=infinity
+ExecStart=/opt/flare/bin/flare run /var/cache/zonos3-small/cores/models/zonos3-hf/<EXPORT_TAG_V3> --host 127.0.0.1 --port 8021 --core-cache /var/cache/zonos3-small/cores --audio-voices-dir /var/lib/flare-voice/voice-store --publisher-keys /etc/flare/publisher-keys.json --trust-store /etc/flare/trust.toml --memory-limit -16G --kv-cache-limit 2048
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=60
+
+[Install]
+WantedBy=multi-user.target

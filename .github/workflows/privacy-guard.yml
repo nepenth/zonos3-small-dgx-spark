@@ -1,0 +1,14 @@
+name: privacy-guard
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check-privacy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run generic structural privacy guard
+        run: ./scripts/check-privacy.sh --all

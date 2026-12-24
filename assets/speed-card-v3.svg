@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="520" viewBox="0 0 1200 520">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1120"/>
+      <stop offset="55%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="50%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#a78bfa"/>
+    </linearGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1e293b" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#0f172a" stop-opacity="0.95"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="520" rx="22" fill="url(#bg)"/>
+  <rect x="0" y="0" width="1200" height="5" fill="url(#accent)"/>
+  <circle cx="1060" cy="90" r="220" fill="#38bdf8" fill-opacity="0.06"/>
+  <circle cx="140" cy="450" r="200" fill="#34d399" fill-opacity="0.05"/>
+
+  <!-- Header -->
+  <text x="56" y="64" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" letter-spacing="2" fill="#38bdf8">NATIVE HYPERFLARE · RECIPE V3 · SINGLE DGX SPARK (GB10 SM121 · TP1)</text>
+  <text x="56" y="114" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="44" font-weight="800" fill="#f8fafc">ZONOS3-Small Streaming TTS</text>
+  <text x="56" y="148" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="18" fill="#94a3b8">44.1 kHz Studio Audio · Stock NVFP4 MoE + Q8_0 A16 Dense &amp; Vocoder · 2-Stream Overlap · Zero-Shot Cloning</text>
+
+  <!-- Primary KPI cards -->
+  <g transform="translate(56,184)">
+    <rect width="256" height="156" rx="16" fill="url(#card)" stroke="#334155" stroke-width="1.5"/>
+    <text x="24" y="38" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#38bdf8" letter-spacing="1">STEADY DECODE STEP</text>
+    <text x="24" y="96" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="44" font-weight="800" fill="#f8fafc">20.69<tspan font-size="20" fill="#94a3b8"> ms</tspan></text>
+    <text x="24" y="128" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#34d399">1.80× faster vs Recipe v1</text>
+    <text x="24" y="146" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" fill="#64748b">v1: 37.16 ms  ·  v2: 22.74 ms</text>
+  </g>
+
+  <g transform="translate(334,184)">
+    <rect width="256" height="156" rx="16" fill="url(#card)" stroke="#334155" stroke-width="1.5"/>
+    <text x="24" y="38" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#34d399" letter-spacing="1">ASYMPTOTIC RTF</text>
+    <text x="24" y="96" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="44" font-weight="800" fill="#f8fafc">0.310<tspan font-size="18" fill="#94a3b8"> RT</tspan></text>
+    <text x="24" y="128" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#34d399">3.23× faster than real-time</text>
+    <text x="24" y="146" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" fill="#64748b">15s clip steady: 0.316 RTF</text>
+  </g>
+
+  <g transform="translate(612,184)">
+    <rect width="256" height="156" rx="16" fill="url(#card)" stroke="#334155" stroke-width="1.5"/>
+    <text x="24" y="38" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#a78bfa" letter-spacing="1">STREAMING TTFA (WARM)</text>
+    <text x="24" y="96" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="44" font-weight="800" fill="#f8fafc">462.5<tspan font-size="20" fill="#94a3b8"> ms</tspan></text>
+    <text x="24" y="128" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#a78bfa">-29.1% latency vs Recipe v1</text>
+    <text x="24" y="146" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" fill="#64748b">v1: 652.4 ms  ·  v2: 486.7 ms</text>
+  </g>
+
+  <g transform="translate(890,184)">
+    <rect width="254" height="156" rx="16" fill="url(#card)" stroke="#334155" stroke-width="1.5"/>
+    <text x="24" y="38" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#fbbf24" letter-spacing="1">SHORT-CLIP RTF (~4s)</text>
+    <text x="24" y="96" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="44" font-weight="800" fill="#f8fafc">0.413<tspan font-size="18" fill="#94a3b8"> RT</tspan></text>
+    <text x="24" y="128" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600" fill="#fbbf24">1.70× faster vs Recipe v1</text>
+    <text x="24" y="146" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" fill="#64748b">range: 0.392–0.424 (uncontended)</text>
+  </g>
+
+  <!-- Secondary strip -->
+  <rect x="56" y="372" width="1088" height="86" rx="14" fill="#0f172a" stroke="#1e293b" stroke-width="1.5"/>
+  <g font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif">
+    <text x="88" y="404" font-size="12" font-weight="700" fill="#64748b" letter-spacing="1">LOADED FOOTPRINT</text>
+    <text x="88" y="434" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="22" font-weight="700" fill="#f8fafc">37.31 GiB</text>
+    <text x="218" y="434" font-size="13" fill="#94a3b8">(29.5 GiB free w/ LLM)</text>
+
+    <line x1="400" y1="392" x2="400" y2="442" stroke="#1e293b" stroke-width="1.5"/>
+
+    <text x="428" y="404" font-size="12" font-weight="700" fill="#64748b" letter-spacing="1">PREP SCRATCH RECLAIMED</text>
+    <text x="428" y="434" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="22" font-weight="700" fill="#34d399">-1.71 GiB</text>
+    <text x="556" y="434" font-size="13" fill="#94a3b8">(0 B MoE owners)</text>
+
+    <line x1="704" y1="392" x2="704" y2="442" stroke="#1e293b" stroke-width="1.5"/>
+
+    <text x="732" y="404" font-size="12" font-weight="700" fill="#64748b" letter-spacing="1">AUDIO INTEGRITY (21 CLIPS)</text>
+    <text x="732" y="434" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="22" font-weight="700" fill="#38bdf8">0.0000%</text>
+    <text x="838" y="434" font-size="13" fill="#94a3b8">clip · 16/20 exact 0% WER</text>
+  </g>
+
+  <text x="56" y="492" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#64748b">Uncontended GB10 SM121 TP1 (273 GB/s LPDDR5X) · Zero RoCEv2 traffic · 0 B swap · Verified with stock Zyphra/ZONOS3-Small weights</text>
+  <text x="1144" y="492" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#475569">zonos3-small-dgx-spark</text>
+</svg>

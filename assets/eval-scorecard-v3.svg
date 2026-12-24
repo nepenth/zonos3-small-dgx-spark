@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="540" viewBox="0 0 1200 540">
+  <rect width="1200" height="540" rx="22" fill="#0b1120"/>
+  <text x="56" y="54" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" letter-spacing="2" fill="#34d399">20-PROMPT STREAMING TTS + ASR ROUNDTRIP EVALUATION · RECIPE V3</text>
+  <text x="56" y="96" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="34" font-weight="800" fill="#f8fafc">Quality, Intelligibility &amp; Co-Hosted Stability</text>
+
+  <!-- Left KPI column -->
+  <g transform="translate(56,134)">
+    <rect width="340" height="350" rx="16" fill="#0f172a" stroke="#1e293b" stroke-width="1.5"/>
+    <text x="28" y="42" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#38bdf8" letter-spacing="1">ASR ROUNDTRIP (20 + 15s MED)</text>
+    <text x="28" y="102" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="52" font-weight="800" fill="#34d399">16 / 20</text>
+    <text x="28" y="130" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="600" fill="#f8fafc">exact 0.00% WER word match</text>
+    <text x="28" y="156" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#94a3b8">21/21 clips fully intelligible · 0 mispronounced words</text>
+
+    <line x1="28" y1="184" x2="312" y2="184" stroke="#1e293b" stroke-width="1.5"/>
+
+    <text x="28" y="216" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#64748b" letter-spacing="1">RAW UNNORMALIZED WER</text>
+    <text x="28" y="246" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="26" font-weight="700" fill="#f8fafc">4.17%</text>
+    <text x="128" y="245" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" fill="#94a3b8">(digits / tense norm only)</text>
+
+    <text x="28" y="286" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#64748b" letter-spacing="1">MIN RMS / MAX CLIPPING</text>
+    <text x="28" y="316" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="24" font-weight="700" fill="#38bdf8">1233.5<tspan fill="#64748b" font-size="16"> / </tspan><tspan fill="#34d399">0.0000%</tspan></text>
+  </g>
+
+  <!-- Right Top: Uncontended vs Co-hosted -->
+  <g transform="translate(424,134)">
+    <rect width="720" height="168" rx="16" fill="#0f172a" stroke="#1e293b" stroke-width="1.5"/>
+    <text x="28" y="36" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#f8fafc">Real-World Latency: Uncontended vs Active 95B TP2 LLM Co-Hosting</text>
+
+    <!-- Row 1: Uncontended (exact scale: 66.67 ms = 420 px, x=234..654) -->
+    <text x="28" y="78" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#34d399">Uncontended (P03–P08)</text>
+    <rect x="234" y="61" width="420" height="24" rx="6" fill="#1e293b"/>
+    <rect x="234" y="61" width="130" height="24" rx="6" fill="#34d399"/>
+    <text x="376" y="78" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" font-weight="700" fill="#6ee7b7">20.69 ms · 0.311 RTF</text>
+
+    <!-- Row 2: Co-hosted (exact scale: 50.5 / 66.67 * 420 = 318 px) -->
+    <text x="28" y="120" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" fill="#fbbf24">Active 95B LLM (1 req)</text>
+    <rect x="234" y="103" width="420" height="24" rx="6" fill="#1e293b"/>
+    <rect x="234" y="103" width="318" height="24" rx="6" fill="#f59e0b"/>
+    <text x="538" y="120" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" font-weight="800" fill="#0b1120">50.5 ms · 0.758 RTF</text>
+
+    <!-- RT threshold line -->
+    <line x1="654" y1="54" x2="654" y2="140" stroke="#ef4444" stroke-width="2" stroke-dasharray="4,4"/>
+    <text x="654" y="155" text-anchor="end" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#f87171">1.0× RT limit (66.7 ms/step)</text>
+    <text x="28" y="155" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" fill="#64748b">Idle TTFA: 462.5 ms · short RTF: 0.413</text>
+  </g>
+
+  <!-- Right Bottom: Normalization breakdown -->
+  <g transform="translate(424,322)">
+    <rect width="720" height="162" rx="16" fill="#0f172a" stroke="#1e293b" stroke-width="1.5"/>
+    <text x="28" y="36" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="700" fill="#f8fafc">Non-Zero Raw WER Breakdown (All 4 + Medium Clip)</text>
+    <g font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12.5" fill="#cbd5e1">
+      <text x="28" y="68"><tspan fill="#38bdf8" font-weight="700">P07</tspan>  "four hundred twelve ... nine forty five"  →  <tspan fill="#34d399">"Flight 412 departs Gate 12 at 9:45"</tspan></text>
+      <text x="28" y="94"><tspan fill="#38bdf8" font-weight="700">P15</tspan>  "two fifteen this afternoon"               →  <tspan fill="#34d399">"2:15 this afternoon"</tspan></text>
+      <text x="28" y="120"><tspan fill="#38bdf8" font-weight="700">P17</tspan>  "Native eight-bit quantization"            →  <tspan fill="#34d399">"Native 8-bit quantization"</tspan></text>
+      <text x="28" y="146"><tspan fill="#38bdf8" font-weight="700">P08</tspan>  "remained" → <tspan fill="#fbbf24">"remain"</tspan>   |   <tspan fill="#38bdf8" font-weight="700">MED (15.3s)</tspan>  "forty-five / capitol" → <tspan fill="#34d399">"45 / capital"</tspan></text>
+    </g>
+  </g>
+
+  <text x="56" y="514" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" fill="#64748b">Measured at 44.1 kHz mono s16le via HTTP /v1/audio/speech streaming PCM · Full JSON in data/tts_eval_zonos3_v3_native.json</text>
+</svg>

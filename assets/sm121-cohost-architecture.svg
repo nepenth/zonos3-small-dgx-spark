@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="500" viewBox="0 0 1200 500">
+  <rect width="1200" height="500" rx="22" fill="#0b1120"/>
+  <text x="56" y="54" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" font-weight="700" letter-spacing="2" fill="#a78bfa">DEPLOYMENT TOPOLOGY · ZERO ROCEV2 INTERFERENCE WITH LIVE TP2 LLM</text>
+  <text x="56" y="96" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="34" font-weight="800" fill="#f8fafc">Single-Spark TP1 Co-Hosting &amp; 2-Stream Overlap</text>
+
+  <!-- Node 1 -->
+  <g transform="translate(56,132)">
+    <rect width="468" height="296" rx="16" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>
+    <text x="24" y="34" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="800" fill="#f8fafc">DGX Spark Node 1 (128 GiB Unified)</text>
+    <text x="24" y="54" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" fill="#64748b">No TTS GPU or NIC footprint</text>
+
+    <!-- Memory bar -->
+    <rect x="24" y="76" width="420" height="44" rx="8" fill="#1e293b"/>
+    <rect x="24" y="76" width="154" height="44" rx="8" fill="#38bdf8"/>
+    <text x="101" y="103" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#0b1120">LLM r0 ~46 GiB</text>
+    <text x="311" y="103" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="600" fill="#34d399">~66 GiB Available</text>
+
+    <rect x="24" y="144" width="420" height="124" rx="12" fill="#111827" stroke="#1e293b" stroke-width="1.5"/>
+    <text x="44" y="176" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="700" fill="#38bdf8">95B TP2 LLM Rank 0 (:8000)</text>
+    <text x="44" y="202" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#94a3b8">• Dedicated ConnectX-7 RoCEv2 fabric</text>
+    <text x="44" y="226" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#94a3b8">• Zero extra NCCL communicators</text>
+    <text x="44" y="250" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="13" fill="#94a3b8">• Zero stall risk from TTS</text>
+  </g>
+
+  <!-- RoCEv2 Arrow -->
+  <g transform="translate(524,230)">
+    <line x1="8" y1="0" x2="144" y2="0" stroke="#38bdf8" stroke-width="3" stroke-dasharray="6,5"/>
+    <text x="76" y="-12" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#38bdf8">RoCEv2</text>
+    <text x="76" y="20" text-anchor="middle" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="11" fill="#64748b">LLM only</text>
+  </g>
+
+  <!-- Node 2 -->
+  <g transform="translate(676,132)">
+    <rect width="468" height="296" rx="16" fill="#0f172a" stroke="#34d399" stroke-width="1.8"/>
+    <text x="24" y="34" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="800" fill="#f8fafc">DGX Spark Node 2 (128 GiB Unified)</text>
+    <text x="24" y="54" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" fill="#34d399">Swap: 0 B · MemAvailable: 29.5 GiB under full load</text>
+
+    <!-- Memory bar -->
+    <rect x="24" y="76" width="420" height="44" rx="8" fill="#1e293b"/>
+    <rect x="24" y="76" width="154" height="44" rx="8" fill="#38bdf8"/>
+    <rect x="180" y="76" width="124" height="44" rx="8" fill="#34d399"/>
+    <text x="101" y="103" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" font-weight="700" fill="#0b1120">LLM r1 46.5 GiB</text>
+    <text x="242" y="103" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="700" fill="#0b1120">Z3 37.3 GiB</text>
+    <text x="374" y="103" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11" font-weight="600" fill="#cbd5e1">29.5 GiB free</text>
+
+    <!-- 2-stream overlap box -->
+    <rect x="24" y="144" width="420" height="124" rx="12" fill="#111827" stroke="#334155" stroke-width="1.5"/>
+    <text x="42" y="172" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" fill="#a78bfa">ZONOS3-Small TP1 (:8021) · ScratchArena(overlap=True)</text>
+    <text x="44" y="198" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" fill="#94a3b8">main_stream</text>
+    <rect x="136" y="185" width="230" height="18" rx="4" fill="#38bdf8"/>
+    <text x="251" y="198" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="700" fill="#0b1120">48L Backbone (15.05 ms)</text>
+    <text x="44" y="226" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="11.5" fill="#94a3b8">voc_stream</text>
+    <rect x="136" y="213" width="134" height="18" rx="4" fill="#34d399"/>
+    <text x="203" y="226" text-anchor="middle" font-family="'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="10.5" font-weight="700" fill="#0b1120">80L ZAC-1 (~7 ms)</text>
+    <text x="44" y="253" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" fill="#6ee7b7">Fork-join inside 1 CUDA graph → 20.69 ms/step (bitwise exact vs serial)</text>
+  </g>
+
+  <text x="56" y="468" font-family="Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" fill="#64748b">FHS paths only (/opt/flare, /var/cache/zonos3-small, /var/lib/flare) · Dedicated nologin user (flare) · Zero disk prefix cache (NVIDIA/hyperflare-inference#740)</text>
+</svg>

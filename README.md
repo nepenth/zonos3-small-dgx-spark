@@ -1,0 +1,188 @@
+<div align="center">
+
+<img src="assets/speed-card-v3.png" alt="ZONOS3-Small (Recipe v3) on NVIDIA DGX Spark (GB10 SM121 · TP1)" width="100%" />
+
+<br />
+
+[![Hardware](https://img.shields.io/badge/Hardware-1%C3%97%20DGX%20Spark%20%2F%20GB10%20SM121-0ea5e9?style=for-the-badge&logo=nvidia&logoColor=white)](#single-spark-co-hosting--memory-budget)
+[![Weights](https://img.shields.io/badge/Weights-Stock%20NVFP4%20MoE%20%2B%20Q8__0%20A16-10b981?style=for-the-badge)](#what-makes-recipe-v3-tick)
+[![Audio](https://img.shields.io/badge/Audio-44.1%20kHz%20Streaming%20PCM%20%C2%B7%20Zero--Shot%20Cloning-8b5cf6?style=for-the-badge)](#20-prompt-tts--asr-roundtrip-evaluation)
+[![Setup](https://img.shields.io/badge/Setup-Recipe%20v3%20%C2%B7%20SM121%20TP1-06b6d4?style=for-the-badge)](#recipe-v1--v2--v3-progression)
+[![License](https://img.shields.io/badge/License-Apache--2.0-334155?style=for-the-badge)](LICENSE)
+
+<p align="center">
+  <strong>Native Hyperflare Recipe v3 (TP1 · 2-Stream CUDA-Graph Overlap · Custom Triton Fusions) for official stock <a href="https://huggingface.co/Zyphra/ZONOS3-Small"><code>Zyphra/ZONOS3-Small</code></a> streaming TTS on a single NVIDIA DGX Spark / ASUS Ascent GX10 (GB10 SM121).</strong><br />
+  <strong>20.69 ms/step</strong> steady decode (<strong>0.310</strong> asymptotic RTF · <strong>3.23×</strong> faster than real-time · <strong>1.80×</strong> faster than Recipe v1) · <strong>462.5 ms</strong> warm streaming TTFA (<strong>-29.1%</strong> vs v1) · <strong>0.413</strong> short-clip RTF (~4 s) · <strong>16/20</strong> prompts exact <code>0.00%</code> WER (<code>21/21</code> clips fully intelligible, <strong>0.0000%</strong> clipping) · <strong>37.31 GiB</strong> loaded VRAM leaving <strong>29.5 GiB</strong> <code>MemAvailable</code> alongside a live 95B TP2 LLM with zero RoCEv2 interference.
+</p>
+
+[What Makes Recipe v3 Tick](#-what-makes-recipe-v3-tick) ·
+[v1 → v2 → v3 Progression](#-recipe-v1--v2--v3-progression) ·
+[20-Prompt Eval](#-20-prompt-tts--asr-roundtrip-evaluation) ·
+[Co-Hosting & Memory](#-single-spark-co-hosting--memory-budget) ·
+[Quick Start](#-quick-start) ·
+[AGENTS.md](AGENTS.md)
+
+</div>
+
+---
+
+## ⚙️ What Makes Recipe v3 Tick
+
+`Zyphra/ZONOS3-Small` combines a **48-layer hybrid backbone** (36 Gated DeltaNet + 12 Global GQA layers + Block AttnRes + 256-expert top-8 latent-640 NVFP4 MoE), a **109M WaveEncoder + 16-layer Refcomp** zero-shot speaker encoder, and an **80-layer ZAC-1 44.1 kHz MR-iSTFT streaming vocoder** (`15 Hz`, `2940` samples/frame).
+
+Recipe v3 runs **100% natively inside Hyperflare** (zero lossy 4-bit quantization of BF16 dense/vocoder layers) using:
+
+- **Unmodified stock NVFP4 MoE (`a16` activations) + `Q8_0` A16 dense & vocoder:** Preserves `cos = 0.9992–0.9995` vocoder fidelity and `0.0000%` clipping. (`mxfp8` vocoder was tested and rejected at `cos = 0.997184 < 0.999`.)
+- **2-stream `backbone ∥ vocoder` CUDA-graph overlap (`ScratchArena(overlap=True)`):** Unified single `ScratchArena` runs the 80-layer streaming vocoder on `voc_stream` concurrently with the 48-layer backbone decode on `main_stream` inside one captured graph (`pcm_out` copied directly on `voc_stream` for zero cross-stream allocator pinning and bitwise-exact `max_abs = 0.0` parity vs serial).
+- **Fused Triton backbone decode kernels:**
+  - `moe.py`: `_route_latent_decode_kernel` (`T=1` weightless RMSNorm + latent copy + deterministic top-8 + softmax; bitwise exact `lat_diff = 0.0`, `w_diff = 0.0`).
+  - `attnres.py` + `backbone.py`: Single-pass online-softmax `_attnres_mix_rmsnorm_decode_kernel` with fused residual add (`DO_ADD`) and fused bank store (`STORE_BANK`), eliminating `96` `torch.add` + `12` `bank.copy_` launches/step.
+  - `attention.py` + `gdn.py`: Fused `QK-Norm + RoPE + KV-write + GQA decode` (scans only `0..cur_pos`) and fused `GDN conv1d + SiLU + split` (bitwise exact `cos = 1.000000`).
+  - `backbone.py`: Padded `Q8_0` audio head (`40980 → 41024`) + 1-launch Triton `_audio_head_softcap_kernel` (`cap * (2 * sigmoid(2 * z) - 1)`), and dead `head.text` omitted (`load_text_head=False`, `-200 MiB`).
+- **Fused Triton streaming vocoder kernels (`vocoder.py`):**
+  - Stage-0 (`32` layers, `T=1`) 1-kernel `_voc_rope_kv_write_and_attn_t1_kernel` with `tl.join`/`tl.reshape` in-register packing and coalesced `[BLOCK_K=128, HD]` KV loads (`num_warps=8`, **`0.171 ms` vs `0.231 ms`** for 32 layers).
+  - Stages 1–4 (`48` layers, `T=2..16`) `grid=(T, H)` ring attention with early-frame `n_valid = min(qp + 1, CTX)` bound.
+  - Fused 7-tap depthwise `_convnext_dw7_update_kernel` across all 12 ConvNeXt blocks (`sem_q + head`: `1.279 → 1.139 ms`), in-place `_voc_gelu_bf16_kernel`, and single-pass `decode_or_flush`.
+- **Shared MoE preparation scratch (`moe.py`):** Eliminates all **`1,712.91 MiB`** of per-layer `Plan._prepared.owners[*]` preparation-only storage (`Preparation-only storage: 2,536.13 → 1,180.13 MiB`, `0 B` MoE owners).
+- **Sampler fix (`sampler.py`):** `torch.topk(80)` replacing full `torch.sort(4098)` plus fixed code-0 repetition penalty sink mask (`seen_ext`).
+- **In-RAM prefix state only:** Disk prefix cache stays disabled on GB10 (`NVIDIA/hyperflare-inference#740`).
+
+---
+
+## 📈 Recipe v1 → v2 → v3 Progression
+
+<p align="center">
+  <img src="assets/v1-v2-v3-progression.png" alt="ZONOS3-Small Recipe v1 to v2 to v3 performance progression on GB10 SM121" width="100%" />
+</p>
+
+| Metric | Recipe v1 | Recipe v2 | **Recipe v3 (uncontended)** | v3 vs v1 |
+| :--- | :---: | :---: | :---: | :---: |
+| Disk size | `35.27 GiB` | `35.09 GiB` | **`35.09 GiB`** | `-0.18 GiB` |
+| Loaded VRAM | `37.60 GiB` | `37.45 GiB` | **`37.31 GiB`** | `-0.29 GiB` |
+| Retained storage at export | `37,088.73 MiB` | `36,934.72 MiB` | **`36,808.72 MiB`** | `-280.0 MiB` |
+| Prep-only storage (`MoE owners`) | — | `2,536.13 MiB` (`1,712.91 MiB`) | **`1,180.13 MiB` (`0 B`)** | **`-1,712.9 MiB`** |
+| Serialized CUDA graphs | — | `12.69 MB` | **`11.99 MB`** | `-0.70 MB` |
+| `bb.decode_step` microbench | `20.47 ms` | `16.921 ms` | **`15.046 ms`** (`min 14.992 ms`) | **`-5.43 ms` (`1.36×`)** |
+| Streaming `TTFA` (warm short) | `652.4 ms` | `486.7 ms` | **`462.5 ms`** (`461.2–466.2 ms`) | **`-189.9 ms` (`-29.1%`)** |
+| Steady decode step (short) | `37.16 ms` | `22.74 ms` | **`20.69 ms`** (`20.64–20.79 ms`) | **`-16.47 ms` (`1.80×`)** |
+| Steady decode step (15 s med) | — | `22.95 ms` | **`21.05 ms`** | — |
+| Asymptotic RTF (`step / 66.67 ms`) | `0.557` | `0.341` | **`0.310`** (`MED`: `0.316`) | **`3.23×` real-time** |
+| Short-clip RTF (~4 s) | `0.704` | `0.449` | **`0.413`** (`0.392–0.424`) | **`1.70×` faster** |
+| Audio clipping | `0.0000%` | `0.0000%` | **`0.0000%`** | Unchanged |
+| `MemAvailable` / `Swap` (co-hosted) | `29 GiB` / `0 B` | `29 GiB` / `0 B` | **`29.5 GiB` / `0 B`** | Unchanged |
+
+48-layer backbone parity vs BF16 reference (`ref_logits_42.pt`): `prefill_last_cos = 0.986645`, `decode_avg_cos = 0.986555`, `decode_min_cos = 0.982220`, `top1 = 73/100`.
+
+---
+
+## 🧪 20-Prompt TTS + ASR Roundtrip Evaluation
+
+<p align="center">
+  <img src="assets/eval-scorecard-v3.png" alt="ZONOS3-Small Recipe v3 20-prompt TTS and ASR roundtrip scorecard" width="100%" />
+</p>
+
+Evaluated at `44.1 kHz` mono s16le over HTTP `/v1/audio/speech` (`"stream": true`, `"response_format": "pcm"`, zero-shot cloned speaker). Full per-prompt results: [`data/tts_eval_zonos3_v3_native.json`](data/tts_eval_zonos3_v3_native.json).
+
+| Condition | Prompts | Mean RTF | Steady Step | Asym RTF | Mean TTFA | Raw Roundtrip WER | Min RMS | Max Clip |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **Uncontended (`P03–P08` mean)** | `6` | **`0.413`** | **`20.69 ms`** | **`0.311`** | **`462.5 ms`** | `0.00%` (excl. norm) | `1267.3` | **`0.0000%`** |
+| **Full 20p w/ active 95B TP2 LLM*** | `20` | `0.918` | `48.95 ms` | `0.734` | `1005.0 ms` | **`4.17%`** | **`1233.5`** | **`0.0000%`** |
+
+*\*During the full 20-prompt run, a co-hosted 95B TP2 LLM served 1 active request (`flare_active_requests=1`) on the same GPU for 19/20 prompts (`~50.5 ms/step`, `0.758` asym RTF — still faster than real-time).*
+
+**ASR Intelligibility Audit (`21/21` clips including the `15.33 s` 3-sentence paragraph):**
+- **`16/20` prompts:** exact `0.00%` word-for-word WER match.
+- **All remaining `4` prompts + medium clip:** pure ASR digit/tense normalization, **zero mispronounced words**:
+  - `P07`: `"four hundred twelve ... gate twelve ... nine forty five"` → `"Flight 412 departs Gate 12 at 9:45 in the morning."`
+  - `P08`: `"remained"` → `"remain"`
+  - `P15`: `"two fifteen"` → `"2:15"`
+  - `P17`: `"eight-bit"` → `"8-bit"`
+  - `MED (15.33 s)`: `"forty-five"` / `"capitol"` → `"45"` / `"capital"`
+
+---
+
+## 🧩 Single-Spark Co-Hosting & Memory Budget
+
+<p align="center">
+  <img src="assets/sm121-cohost-architecture.png" alt="Single-Spark TP1 co-hosting memory layout and 2-stream overlap diagram" width="100%" />
+</p>
+
+Running ZONOS3-Small **TP1 on Node 2 only** keeps the entire dual-rail ConnectX-7 RoCEv2 fabric dedicated to a live TP2 LLM:
+
+- **Zero RoCEv2 / NCCL contention:** No extra all-reduce communicator sharing the HCA with the TP2 LLM.
+- **Clean memory headroom:** `46.5 GiB` (LLM rank 1) + `37.31 GiB` (ZONOS3-Small TP1) leaves **`29.5 GiB` `MemAvailable`** on Node 2 (`Swap: 0 B`, `0` Xids), while Node 1 stays untouched (`~66 GiB` free).
+- **Serving contract notes:**
+  - Outputs **`44.1 kHz` mono s16le PCM** (`2940` samples/frame @ `15 Hz`) — resample downstream if a voice client expects `24 kHz` or `16 kHz`.
+  - Current native core is **TTS-only (`max_concurrency = 1`)**; pair with a separate ASR service for full-duplex voice.
+
+---
+
+## 🚀 Quick Start
+
+This recipe integrates with [`llm-switch`](https://github.com/nepenth/llm-switch) using the included [`profiles/zonos3-small-v3-flare.conf`](profiles/zonos3-small-v3-flare.conf) profile and FHS systemd template [`systemd/flare-zonos3-tts.service`](systemd/flare-zonos3-tts.service).
+
+### 1. Copy Recipe & Export Native Core
+
+Copy `recipe/zonos3_small/` into your Hyperflare recipes tree (`hyperflare_recipes/recipes/zonos3_small/`), then run:
+
+```bash
+export MODEL_DIR=/var/cache/zonos3-small/safetensors/zonos3-hf
+export FLARE_CONFIG=/etc/flare/zonos3-small.toml
+export IGNITION_BIN=/opt/flare/venv/bin/ignition
+./scripts/export-core.sh
+```
+
+### 2. Serve with Hyperflare
+
+```bash
+flare run /var/cache/zonos3-small/cores/models/zonos3-hf/<EXPORT_TAG_V3> \
+  --host 127.0.0.1 --port 8021 \
+  --core-cache /var/cache/zonos3-small/cores \
+  --audio-voices-dir /var/lib/flare-voice/voice-store \
+  --publisher-keys /etc/flare/publisher-keys.json \
+  --trust-store /etc/flare/trust.toml \
+  --memory-limit -16G --kv-cache-limit 2048
+```
+
+Or install [`systemd/flare-zonos3-tts.service`](systemd/flare-zonos3-tts.service) (dedicated `flare` `nologin` user, FHS paths only) and replace `<EXPORT_TAG_V3>`.
+
+### 3. Test Streaming PCM & Run the 20-Prompt Eval Suite
+
+```bash
+# Non-streaming WAV
+curl -s http://127.0.0.1:8021/v1/audio/speech \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"zonos3-small","voice":"default","input":"The capital of Oregon is Salem, located in the Willamette Valley.","response_format":"wav"}' \
+  -o sample.wav
+
+# Streaming 44.1 kHz s16le PCM
+curl -sN http://127.0.0.1:8021/v1/audio/speech \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"zonos3-small","voice":"default","input":"Hello from DGX Spark.","response_format":"pcm","stream":true}' \
+  -o sample.pcm
+
+# 20-prompt streaming TTS + optional ASR roundtrip benchmark
+python3 benchmarks/tts_eval_zonos3.py synth --base-url http://127.0.0.1:8021 --voice default
+python3 benchmarks/tts_eval_zonos3.py asr
+```
+
+---
+
+## 📁 Repository Layout
+
+```text
+zonos3-small-dgx-spark/
+├── assets/                          # Paired .svg + 2x .png release cards
+├── benchmarks/tts_eval_zonos3.py    # 20-prompt streaming TTS + optional ASR roundtrip eval
+├── data/tts_eval_zonos3_v3_native.json
+├── profiles/zonos3-small-v3-flare.conf  # llm-switch profile template
+├── recipe/zonos3_small/             # Complete 17-file native Hyperflare Recipe v3
+├── scripts/
+│   ├── check-privacy.sh             # Generic structural privacy & secret scanner
+│   └── export-core.sh               # Reproducible TP1 export wrapper
+└── systemd/flare-zonos3-tts.service # FHS systemd unit template
+```
+
+## License
+
+Apache License 2.0 — see [LICENSE](LICENSE).
