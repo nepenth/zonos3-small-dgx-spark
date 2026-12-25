@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from types import MappingProxyType
 
-from ignition.declaration import Checkpoint, RankCosts, RankUsage, Recipe, SamplingDefaults
+from ignition.declaration import Checkpoint, RankCosts, RankUsage, Recipe, SamplingDefaults, SamplingRange
 from ignition.parameters import RecipeParameters
 from ignition.preparation.bootstrap import common_preparation_kwargs
 
@@ -46,10 +46,17 @@ RECIPE = Recipe(
     usage=usage,
     served_model_name="zonos3-small",
     sampling_defaults=SamplingDefaults(
-        # Outer Helios sampling is deterministic argmax over our emitted EOS/dummy logit (0 vs 4096).
-        # Real ZONOS3-Small 10-codebook delayed audio sampling runs inside sample_row_graph.
-        temperature=1.0, top_p=1.0, top_k=1, min_p=0.0,
-        repetition_penalty=1.0, presence_penalty=0.0, frequency_penalty=0.0,
+        # Real ZONOS3-Small 10-codebook delayed audio sampling runs inside sample_row_graph using
+        # per-request seed/parameters/top_k. Outer Helios logits_buf uses -1e4 background and +10.0
+        # on the selected token (0 vs EOA_ID=4096) so outer sampling remains strictly deterministic.
+        temperature=0.75, top_p=0.69, top_k=80, min_p=0.0,
+        repetition_penalty=2.4, presence_penalty=0.0, frequency_penalty=0.0,
+        ranges={
+            "temperature": SamplingRange(min=1e-4, max=1.5),
+            "top_p": SamplingRange(min=0.1, max=1.0),
+            "top_k": SamplingRange(min=1, max=128),
+            "repetition_penalty": SamplingRange(min=1.0, max=4.0),
+        },
     ),
     checkpoints=(
         Checkpoint(

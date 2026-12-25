@@ -174,6 +174,10 @@ def sample_row_graph(
     *,
     max_frames: int = 1200,
     cfg: AudioSamplingConfig = AudioSamplingConfig(),
+    temperature: torch.Tensor | None = None,
+    top_p: torch.Tensor | None = None,
+    top_k: torch.Tensor | None = None,
+    repetition_penalty: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Pure-GPU zero-host-sync delayed 10-codebook sampler step (CUDA-graph-safe).
 
@@ -211,25 +215,59 @@ def sample_row_graph(
     safe_idx = torch.where(valid, window, torch.full_like(window, EOA_ID))
     seen_ext.scatter_(1, safe_idx, valid)
     seen[:PENALTY_CODEBOOKS, :EOA_ID] = seen_ext[:, :EOA_ID]
-    pen = float(cfg.repetition_penalty)
-    if pen != 1.0:
-        x = torch.where(seen, torch.where(x > 0, x / pen, x * pen), x)
-
-    if cfg.temperature <= 0.0:
-        out = x.argmax(dim=-1)
+    if repetition_penalty is None:
+        pen = float(cfg.repetition_penalty)
+        if pen != 1.0:
+            x = torch.where(seen, torch.where(x > 0, x / pen, x * pen), x)
     else:
-        scaled = x / max(float(cfg.temperature), 1e-8)
-        k = MAX_CANDIDATES if cfg.top_k <= 0 else min(int(cfg.top_k), MAX_CANDIDATES)
-        values, indices = torch.topk(scaled, k=k, dim=-1, sorted=True)
-        pos = torch.arange(k, device=dev)
+        pen_t = repetition_penalty.reshape(1, 1).float().clamp(min=1.0)
+        x = torch.where(seen, torch.where(x > 0, x / pen_t, x * pen_t), x)
+
+    if temperature is None and top_p is None and top_k is None:
+        if cfg.temperature <= 0.0:
+            out = x.argmax(dim=-1)
+        else:
+            scaled = x / max(float(cfg.temperature), 1e-8)
+            k = MAX_CANDIDATES if cfg.top_k <= 0 else min(int(cfg.top_k), MAX_CANDIDATES)
+            values, indices = torch.topk(scaled, k=k, dim=-1, sorted=True)
+            pos = torch.arange(k, device=dev)
+            probs = torch.softmax(values, dim=-1)
+            probs = probs.masked_fill(probs.cumsum(-1) - probs > float(cfg.top_p), 0.0)
+            probs[:, 0] = torch.where(probs.sum(-1) <= 0, torch.ones_like(probs[:, 0]), probs[:, 0])
+            u = _gpu_uniforms_10(rng_counter) * probs.sum(-1)
+            hit = (probs.cumsum(-1) > u[:, None]) & (probs > 0)
+            first = torch.where(hit, pos, k).amin(-1)
+            last = torch.where(probs > 0, pos, -1).amax(-1)
+            out = indices.gather(-1, torch.where(first < k, first, last)[:, None])[:, 0]
+    else:
+        temp_t = (
+            torch.full((1,), float(cfg.temperature), device=dev, dtype=torch.float32)
+            if temperature is None else temperature.reshape(1).float()
+        )
+        top_p_t = (
+            torch.full((1,), float(cfg.top_p), device=dev, dtype=torch.float32)
+            if top_p is None else top_p.reshape(1).float().clamp(min=1e-4, max=1.0)
+        )
+        top_k_t = (
+            torch.full((1,), int(cfg.top_k), device=dev, dtype=torch.int64)
+            if top_k is None else top_k.reshape(1).to(torch.int64)
+        )
+        top_k_eff = torch.where(top_k_t <= 0, torch.full_like(top_k_t, MAX_CANDIDATES), top_k_t).clamp(1, MAX_CANDIDATES)
+        safe_temp = torch.where(temp_t <= 0.0, torch.ones_like(temp_t), temp_t).clamp(min=1e-8)
+        scaled = x / safe_temp.view(1, 1)
+        values, indices = torch.topk(scaled, k=MAX_CANDIDATES, dim=-1, sorted=True)
+        pos = torch.arange(MAX_CANDIDATES, device=dev)
+        values = values.masked_fill(pos.unsqueeze(0) >= top_k_eff.view(1, 1), float("-inf"))
         probs = torch.softmax(values, dim=-1)
-        probs = probs.masked_fill(probs.cumsum(-1) - probs > float(cfg.top_p), 0.0)
+        probs = probs.masked_fill(probs.cumsum(-1) - probs > top_p_t.view(1, 1), 0.0)
         probs[:, 0] = torch.where(probs.sum(-1) <= 0, torch.ones_like(probs[:, 0]), probs[:, 0])
         u = _gpu_uniforms_10(rng_counter) * probs.sum(-1)
         hit = (probs.cumsum(-1) > u[:, None]) & (probs > 0)
-        first = torch.where(hit, pos, k).amin(-1)
+        first = torch.where(hit, pos, MAX_CANDIDATES).amin(-1)
         last = torch.where(probs > 0, pos, -1).amax(-1)
-        out = indices.gather(-1, torch.where(first < k, first, last)[:, None])[:, 0]
+        sampled = indices.gather(-1, torch.where(first < MAX_CANDIDATES, first, last)[:, None])[:, 0]
+        greedy = x.argmax(dim=-1)
+        out = torch.where((temp_t <= 0.0).expand_as(sampled), greedy, sampled)
 
     row = torch.where(force >= 0, force, out)
     head = torch.where(row[:PENALTY_CODEBOOKS] < EOA_ID, row[:PENALTY_CODEBOOKS], torch.full_like(row[:PENALTY_CODEBOOKS], -1)).to(torch.int32)

@@ -44,8 +44,10 @@ Recipe v3 runs **100% natively inside Hyperflare** (zero lossy 4-bit quantizatio
   - Stages 1–4 (`48` layers, `T=2..16`) `grid=(T, H)` ring attention with early-frame `n_valid = min(qp + 1, CTX)` bound.
   - Fused 7-tap depthwise `_convnext_dw7_update_kernel` across all 12 ConvNeXt blocks (`sem_q + head`: `1.279 → 1.139 ms`), in-place `_voc_gelu_bf16_kernel`, and single-pass `decode_or_flush`.
 - **Shared MoE preparation scratch (`moe.py`):** Eliminates all **`1,712.91 MiB`** of per-layer `Plan._prepared.owners[*]` preparation-only storage (`Preparation-only storage: 2,536.13 → 1,180.13 MiB`, `0 B` MoE owners).
-- **Sampler fix (`sampler.py`):** `torch.topk(80)` replacing full `torch.sort(4098)` plus fixed code-0 repetition penalty sink mask (`seen_ext`).
-- **In-RAM prefix state only:** Disk prefix cache stays disabled on GB10 (`NVIDIA/hyperflare-inference#740`).
+- **Sampler & per-request sampling contract (`sampler.py`, `recipe.py`, `bootstrap.py` — Recipe v3.1):** `torch.topk(80)` replacing full `torch.sort(4098)`, fixed code-0 repetition penalty sink mask (`seen_ext`), per-request `seed` (`rng_counter` from `batch.requests.seed`, fallback `42`), and per-request `temperature` (`0.75`), `top_p` (`0.69`), `top_k` (`80`), and `repetition_penalty` (`2.4`) read from `DeviceRequestState` (`SamplingRange` declared in `recipe.py`). Outer Helios `logits_buf` fills `-1e4` before scattering `+10.0` on token `0`/`4096` so outer `PreparedSampling` remains strictly deterministic.
+- **Native `instructions` (`supports_instructions=true` — Recipe v3.1):** Pass `instructions` ending in `<|pad|>` (raw BPE `id == 1`) with a leading space `" "` on `input`; on GPU, `Zonos3PrefillStep` splits on `<|pad|>`, strips Helios's unmerged `\n` (`id == 200`), and places instructions cleanly into Chat Format v1 `[SYSTEM, TTS, SPEAKER:1, AUDIO, <ref>, <inst>, USER, <text>, ASSISTANT, AUDIO]`.
+- **44.1 kHz voice-store registration:** Because `9–10 s` native `44.1 kHz` WAVs (`~810–875 KiB`) exceed Helios's `POST /v1/audio/voices` multipart body cap, register voices directly in `/var/lib/flare-voice/voice-store/` (`{id}.wav` + `{id}.json`, `0644 flare:flare`).
+- **In-RAM prefix state only:** Disk and host prefix caches stay disabled on GB10 (`NVIDIA/hyperflare-inference#740`).
 
 ---
 
@@ -110,7 +112,7 @@ Evaluated at `44.1 kHz` mono s16le over HTTP `/v1/audio/speech` (`"stream": true
 Running ZONOS3-Small **TP1 on Node 2 only** keeps the entire dual-rail ConnectX-7 RoCEv2 fabric dedicated to a live TP2 LLM:
 
 - **Zero RoCEv2 / NCCL contention:** No extra all-reduce communicator sharing the HCA with the TP2 LLM.
-- **Clean memory headroom:** `46.5 GiB` (LLM rank 1) + `37.31 GiB` (ZONOS3-Small TP1) leaves **`29.5 GiB` `MemAvailable`** on Node 2 (`Swap: 0 B`, `0` Xids), while Node 1 stays untouched (`~66 GiB` free).
+- **Clean memory headroom:** `46.5 GiB` (LLM rank 1) + `37.1–37.3 GiB` (ZONOS3-Small TP1) leaves **`29.5 GiB` `MemAvailable`** on Node 2 (`Swap: 0 B`, `0` Xids) when co-hosted with a TP2 LLM alone, or **`~7.2–7.6 GiB` `MemAvailable`** when also co-hosting a TP2 Voice Thinker (`21.5 GiB` on Node 2, with ATD placed on Node 1 and `--memory-limit -6G` on ZONOS3-Small starting *before* Thinker rank 1).
 - **Serving contract notes:**
   - Outputs **`44.1 kHz` mono s16le PCM** (`2940` samples/frame @ `15 Hz`) — resample downstream if a voice client expects `24 kHz` or `16 kHz`.
   - Current native core is **TTS-only (`max_concurrency = 1`)**; pair with a separate ASR service for full-duplex voice.

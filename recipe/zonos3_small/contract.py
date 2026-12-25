@@ -18,7 +18,7 @@ SPEECH_FRONTEND = {
     k: v for k, v in c.speech_frontend(
         languages=("auto", "en", "es", "fr", "de", "it", "pt", "ja", "ko", "zh"),
         default_language="auto",
-        supports_instructions=False,
+        supports_instructions=True,
     ).items()
     if k not in ("default_max_tokens_per_input_token", "default_max_tokens_offset")
 }

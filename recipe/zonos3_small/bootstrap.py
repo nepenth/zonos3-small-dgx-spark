@@ -249,7 +249,7 @@ class PreparedZonos3Prefill:
         self.pos_buf = torch.arange(prefill_tokens, dtype=torch.long, device=dev)
         self.ref_idx = torch.arange(4, 4 + MAX_REF_ROWS, dtype=torch.long, device=dev)
         self.ref_rel = torch.arange(MAX_REF_ROWS, dtype=torch.long, device=dev)
-        self.logits_buf = torch.zeros((1, backbone.cfg.audio_vocab), dtype=torch.bfloat16, device=dev)
+        self.logits_buf = torch.full((1, backbone.cfg.audio_vocab), -1e4, dtype=torch.bfloat16, device=dev)
         self.logits_buf[0, 0] = 10.0  # deterministic dummy token 0 (non-EOS)
 
         b, rows = batch.inputs, batch.rows
@@ -286,11 +286,31 @@ class PreparedZonos3Prefill:
         ref_mask = has_ref & (self.ref_rel < ref_len)
 
         # Build Chat Format v1 rows on GPU (fixed [256, 11], zero host sync)
-        # With ref: [SYSTEM, TTS, SPEAKER:1, AUDIO, <ref_len rows>, USER, <text>, ASSISTANT, AUDIO]
-        # No ref:   [SYSTEM, TTS, USER, <text>, ASSISTANT, AUDIO]
+        # No inst:   [SYSTEM, TTS, (SPEAKER:1, AUDIO, <ref>), USER, <text>, ASSISTANT, AUDIO]
+        # With inst: [SYSTEM, TTS, (SPEAKER:1, AUDIO, <ref>), <inst>, USER, <text>, ASSISTANT, AUDIO]
+        # Instructions are delimited from spoken text by <|pad|> (raw BPE id == 1), stripping an
+        # optional immediately following newline token (id == 200) inserted by Helios.
+        raw_ids = metadata.token_ids.long()
+        m_len = raw_ids.shape[0]
+        r_idx = torch.arange(m_len, dtype=torch.long, device=dev)
+        is_sep = (r_idx < q_len) & (raw_ids == 1)
+        has_sep = is_sep.any()
+        first_sep = torch.where(is_sep, r_idx, torch.full_like(r_idx, m_len)).amin().clamp(0, max(m_len - 1, 0))
+        next_pos = (first_sep + 1).clamp(0, max(m_len - 1, 0))
+        drop_nl = torch.where(
+            has_sep & (first_sep + 1 < q_len) & (raw_ids.index_select(0, next_pos)[0] == 200),
+            torch.ones_like(q_len),
+            torch.zeros_like(q_len),
+        )
+
         prefix_len = torch.where(has_ref, 5 + ref_len, torch.full_like(ref_len, 3))
+        base = prefix_len - 1
+        inst_end = base + first_sep
+        user_pos = torch.where(has_sep, inst_end, base)
+        text_start = user_pos + 1
+        text_end = torch.where(has_sep, base + q_len - drop_nl, base + 1 + q_len)
         suffix_len = 2 if self.terminal else 0
-        total_real = (prefix_len + q_len + suffix_len).clamp(1, self.prefill_tokens)
+        total_real = (text_end + suffix_len).clamp(1, self.prefill_tokens)
 
         text_col = torch.full((self.prefill_tokens,), TEXT_PAD_ID, dtype=torch.long, device=dev)
         p = self.pos_buf
@@ -298,16 +318,20 @@ class PreparedZonos3Prefill:
         text_col = torch.where(p == 1, torch.full_like(text_col, TOKENS["tts"]), text_col)
         text_col = torch.where(has_ref & (p == 2), torch.full_like(text_col, TOKENS["speaker:1"]), text_col)
         text_col = torch.where(has_ref & (p == 3), torch.full_like(text_col, AUDIO), text_col)
-        text_col = torch.where(p == prefix_len - 1, torch.full_like(text_col, USER), text_col)
 
-        # Place incoming raw BPE text IDs (+ BPE_OFFSET=4) at [prefix_len, prefix_len + q_len)
-        src_pos = (p - prefix_len).clamp(0, metadata.token_ids.shape[0] - 1)
-        in_toks = metadata.token_ids.long().index_select(0, src_pos) + BPE_OFFSET
-        is_text = (p >= prefix_len) & (p < prefix_len + q_len)
-        text_col = torch.where(is_text, in_toks, text_col)
+        src_pos_inst = (p - base).clamp(0, max(m_len - 1, 0))
+        in_inst = raw_ids.index_select(0, src_pos_inst) + BPE_OFFSET
+        is_inst = has_sep & (p >= base) & (p < inst_end)
+        text_col = torch.where(is_inst, in_inst, text_col)
+        text_col = torch.where(p == user_pos, torch.full_like(text_col, USER), text_col)
+
+        src_pos_text = torch.where(has_sep, p - base + drop_nl, p - text_start).clamp(0, max(m_len - 1, 0))
+        in_text = raw_ids.index_select(0, src_pos_text) + BPE_OFFSET
+        is_text = (p >= text_start) & (p < text_end)
+        text_col = torch.where(is_text, in_text, text_col)
         if self.terminal:
-            text_col = torch.where(p == prefix_len + q_len, torch.full_like(text_col, ASSISTANT), text_col)
-            text_col = torch.where(p == prefix_len + q_len + 1, torch.full_like(text_col, AUDIO), text_col)
+            text_col = torch.where(p == text_end, torch.full_like(text_col, ASSISTANT), text_col)
+            text_col = torch.where(p == text_end + 1, torch.full_like(text_col, AUDIO), text_col)
 
         self.tok_buf[:, :N_CODEBOOKS].fill_(AUDIO_PAD_ID)
         self.tok_buf[:, N_CODEBOOKS].copy_(text_col)
@@ -329,7 +353,9 @@ class PreparedZonos3Prefill:
         if self.terminal:
             pool.reserved_region("shear_step").index_copy_(0, state_row, torch.zeros((1, 1), dtype=torch.int64, device=dev))
             pool.reserved_region("eoa_step").index_copy_(0, state_row, torch.full((1, 1), -1, dtype=torch.int64, device=dev))
-            pool.reserved_region("rng_counter").index_copy_(0, state_row, torch.full((1, 1), 42, dtype=torch.int64, device=dev))
+            req_seed = self.batch.requests.seed.index_select(0, slot_id).to(torch.int64).reshape(1, 1)
+            init_rng = torch.where(req_seed != 0, req_seed, torch.full_like(req_seed, 42))
+            pool.reserved_region("rng_counter").index_copy_(0, state_row, init_rng)
             pool.reserved_region("shear_ring").index_copy_(
                 0, state_row, torch.full((1, SHEAR_RING, N_CODEBOOKS), AUDIO_PAD_ID, dtype=torch.int64, device=dev)
             )
@@ -422,9 +448,13 @@ class PreparedZonos3Decode:
         ring = pool.reserved_region("shear_ring").index_select(0, state_row)[0].clone()  # [16, 10]
         seq_pos = pool.reserved_region("seq_pos").index_select(0, state_row)[0]  # [1]
 
-        # 1. Pure-GPU delayed 10-codebook sampling
+        # 1. Pure-GPU delayed 10-codebook sampling (per-request params & seed)
+        req_params = self.batch.requests.parameters.index_select(0, slot_id)[0].float()
+        req_top_k = self.batch.requests.top_k.index_select(0, slot_id)[0].long()
         row, new_recent, new_eo = sample_row_graph(
-            last_l, recent, s, eo, rng, max_frames=MAX_GEN_FRAMES, cfg=self.sampling_cfg
+            last_l, recent, s, eo, rng, max_frames=MAX_GEN_FRAMES, cfg=self.sampling_cfg,
+            temperature=req_params[0], top_p=req_params[1],
+            top_k=req_top_k, repetition_penalty=req_params[3],
         )
         ring.index_copy_(0, (s % SHEAR_RING).reshape(1), row.unsqueeze(0))
 
@@ -441,7 +471,7 @@ class PreparedZonos3Decode:
         samples_val = torch.where(emit_audio, torch.full_like(s, SAMPLES_PER_FRAME), torch.zeros_like(s))
 
         # 3. Deterministic EOS signaling to Helios (4096 on flush step, 0 otherwise)
-        self.logits_buf.zero_()
+        self.logits_buf.fill_(-1e4)
         eos_idx = torch.where(is_flush, torch.full_like(s, EOA_ID), torch.zeros_like(s))
         self.logits_buf.scatter_(1, eos_idx.view(1, 1), self.ten_bf16)
 
