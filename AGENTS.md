@@ -1,6 +1,6 @@
 # AGENTS.md — Coding Agent Guide for `zonos3-small-dgx-spark`
 
-This repository packages our native **Hyperflare TP1** streaming TTS **Recipe v3** for **`Zyphra/ZONOS3-Small`** (`44.1 kHz` mono s16le, zero-shot voice cloning) on **NVIDIA DGX Spark / ASUS Ascent GX10 (GB10 SM121)**.
+This repository packages our native **Hyperflare TP1** streaming TTS **Recipe v3.2** for **`Zyphra/ZONOS3-Small`** (`44.1 kHz` mono s16le, zero-shot voice cloning, native `#1488` `SpeechPromptFormat`, `#1490` warm-voice speaker cache) on **NVIDIA DGX Spark / ASUS Ascent GX10 (GB10 SM121)**.
 
 ## Core Architecture & Serving Invariants
 

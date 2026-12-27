@@ -7,12 +7,12 @@
 [![Hardware](https://img.shields.io/badge/Hardware-1%C3%97%20DGX%20Spark%20%2F%20GB10%20SM121-0ea5e9?style=for-the-badge&logo=nvidia&logoColor=white)](#single-spark-co-hosting--memory-budget)
 [![Weights](https://img.shields.io/badge/Weights-Stock%20NVFP4%20MoE%20%2B%20Q8__0%20A16-10b981?style=for-the-badge)](#what-makes-recipe-v3-tick)
 [![Audio](https://img.shields.io/badge/Audio-44.1%20kHz%20Streaming%20PCM%20%C2%B7%20Zero--Shot%20Cloning-8b5cf6?style=for-the-badge)](#20-prompt-tts--asr-roundtrip-evaluation)
-[![Setup](https://img.shields.io/badge/Setup-Recipe%20v3%20%C2%B7%20SM121%20TP1-06b6d4?style=for-the-badge)](#recipe-v1--v2--v3-progression)
+[![Setup](https://img.shields.io/badge/Setup-Recipe%20v3.2%20%C2%B7%20SM121%20TP1-06b6d4?style=for-the-badge)](#recipe-v1--v2--v3-progression)
 [![License](https://img.shields.io/badge/License-Apache--2.0-334155?style=for-the-badge)](LICENSE)
 
 <p align="center">
-  <strong>Native Hyperflare Recipe v3 (TP1 · 2-Stream CUDA-Graph Overlap · Custom Triton Fusions) for official stock <a href="https://huggingface.co/Zyphra/ZONOS3-Small"><code>Zyphra/ZONOS3-Small</code></a> streaming TTS on a single NVIDIA DGX Spark / ASUS Ascent GX10 (GB10 SM121).</strong><br />
-  <strong>20.69 ms/step</strong> steady decode (<strong>0.310</strong> asymptotic RTF · <strong>3.23×</strong> faster than real-time · <strong>1.80×</strong> faster than Recipe v1) · <strong>462.5 ms</strong> warm streaming TTFA (<strong>-29.1%</strong> vs v1) · <strong>0.413</strong> short-clip RTF (~4 s) · <strong>16/20</strong> prompts exact <code>0.00%</code> WER (<code>21/21</code> clips fully intelligible, <strong>0.0000%</strong> clipping) · <strong>37.31 GiB</strong> loaded VRAM leaving <strong>29.5 GiB</strong> <code>MemAvailable</code> alongside a live 95B TP2 LLM with zero RoCEv2 interference.
+  <strong>Native Hyperflare Recipe v3.2 (TP1 · 2-Stream CUDA-Graph Overlap · Custom Triton Fusions · Native <code>#1488</code> <code>SpeechPromptFormat</code> &amp; <code>#1490</code> Speaker Feature Cache) for official stock <a href="https://huggingface.co/Zyphra/ZONOS3-Small"><code>Zyphra/ZONOS3-Small</code></a> streaming TTS on a single NVIDIA DGX Spark / ASUS Ascent GX10 (GB10 SM121).</strong><br />
+  <strong>20.69–21.00 ms/step</strong> steady decode (<strong>0.310–0.315</strong> asymptotic RTF · <strong>3.2×</strong> faster than real-time · <strong>1.80×</strong> faster than Recipe v1) · <strong>439.2 ms</strong> warm streaming TTFA with <code>#1490</code> speaker cache (<strong>-52.6 ms</strong> cold→warm, <strong>-32.7%</strong> vs v1) · <strong>0.401</strong> short-clip RTF (~4–5 s) · <strong>12/12</strong> v3.2 plain-<code>instructions</code> clips <code>0.00%</code> semantic WER (<strong>0.0000%</strong> clipping) · <strong>36.7–37.1 GiB</strong> loaded VRAM leaving <strong>29.5 GiB</strong> <code>MemAvailable</code> alongside a live 95B TP2 LLM with zero RoCEv2 interference.
 </p>
 
 [What Makes Recipe v3 Tick](#-what-makes-recipe-v3-tick) ·
@@ -45,8 +45,8 @@ Recipe v3 runs **100% natively inside Hyperflare** (zero lossy 4-bit quantizatio
   - Fused 7-tap depthwise `_convnext_dw7_update_kernel` across all 12 ConvNeXt blocks (`sem_q + head`: `1.279 → 1.139 ms`), in-place `_voc_gelu_bf16_kernel`, and single-pass `decode_or_flush`.
 - **Shared MoE preparation scratch (`moe.py`):** Eliminates all **`1,712.91 MiB`** of per-layer `Plan._prepared.owners[*]` preparation-only storage (`Preparation-only storage: 2,536.13 → 1,180.13 MiB`, `0 B` MoE owners).
 - **Sampler & per-request sampling contract (`sampler.py`, `recipe.py`, `bootstrap.py` — Recipe v3.1):** `torch.topk(80)` replacing full `torch.sort(4098)`, fixed code-0 repetition penalty sink mask (`seen_ext`), per-request `seed` (`rng_counter` from `batch.requests.seed`, fallback `42`), and per-request `temperature` (`0.75`), `top_p` (`0.69`), `top_k` (`80`), and `repetition_penalty` (`2.4`) read from `DeviceRequestState` (`SamplingRange` declared in `recipe.py`). Outer Helios `logits_buf` fills `-1e4` before scattering `+10.0` on token `0`/`4096` so outer `PreparedSampling` remains strictly deterministic.
-- **Native `instructions` (`supports_instructions=true` — Recipe v3.1):** Pass `instructions` ending in `<|pad|>` (raw BPE `id == 1`) with a leading space `" "` on `input`; on GPU, `Zonos3PrefillStep` splits on `<|pad|>`, strips Helios's unmerged `\n` (`id == 200`), and places instructions cleanly into Chat Format v1 `[SYSTEM, TTS, SPEAKER:1, AUDIO, <ref>, <inst>, USER, <text>, ASSISTANT, AUDIO]`.
-- **44.1 kHz voice-store registration:** Because `9–10 s` native `44.1 kHz` WAVs (`~810–875 KiB`) exceed Helios's `POST /v1/audio/voices` multipart body cap, register voices directly in `/var/lib/flare-voice/voice-store/` (`{id}.wav` + `{id}.json`, `0644 flare:flare`).
+- **Native `instructions` via `#1488` `SpeechPromptFormat` (Recipe v3.2):** `contract.py` declares `c.speech_prompt_format(add_special_tokens=False, input_text_prefix="", instructions_suffix_tokens=(1,))`, so Helios tokenizes `instructions` and `input` independently with token `1` (`<|pad|>`) between them and **no `\n` insertion**. Callers pass standard plain OpenAI `/v1/audio/speech` `instructions` and `input` (zero `<|pad|>` suffix or leading-space workaround required), and `Zonos3PrefillStep` splits on token `1` directly on GPU into Chat Format v1 `[SYSTEM, TTS, SPEAKER:1, AUDIO, <ref>, <inst>, USER, <text>, ASSISTANT, AUDIO]` (also remaining backward-compatible if a legacy caller sends `<|pad|>`).
+- **Warm-voice `AudioFeatureSlot` caching (`#1490`) & `>= 16 MiB` voice uploads (`#1190` — Recipe v3.2):** Repeated turns with the same voice hit the GPU speaker feature cache directly (`491.8 ms` cold → **`439.2 ms`** warm TTFA on `aria_warm`, **`-52.6 ms`**, multi-voice LRU keeps `aria_warm` hot across `marcus_warm` switches at `442.1 ms`). `#1190` raises `max_body_bytes` to `>= 16 MiB` for `POST /v1/audio/voices` uploads; direct `/var/lib/flare-voice/voice-store/` (`{id}.wav` + `{id}.json`, `0644 flare:flare`) registration also remains supported.
 - **In-RAM prefix state only:** Disk and host prefix caches stay disabled on GB10 (`NVIDIA/hyperflare-inference#740`).
 
 ---
@@ -65,11 +65,11 @@ Recipe v3 runs **100% natively inside Hyperflare** (zero lossy 4-bit quantizatio
 | Prep-only storage (`MoE owners`) | — | `2,536.13 MiB` (`1,712.91 MiB`) | **`1,180.13 MiB` (`0 B`)** | **`-1,712.9 MiB`** |
 | Serialized CUDA graphs | — | `12.69 MB` | **`11.99 MB`** | `-0.70 MB` |
 | `bb.decode_step` microbench | `20.47 ms` | `16.921 ms` | **`15.046 ms`** (`min 14.992 ms`) | **`-5.43 ms` (`1.36×`)** |
-| Streaming `TTFA` (warm short) | `652.4 ms` | `486.7 ms` | **`462.5 ms`** (`461.2–466.2 ms`) | **`-189.9 ms` (`-29.1%`)** |
+| Streaming `TTFA` (warm short) | `652.4 ms` | `486.7 ms` | **`462.5 ms`** (`v3.2` w/ `#1490`: **`439.2 ms`**) | **`-213.2 ms` (`-32.7%`)** |
 | Steady decode step (short) | `37.16 ms` | `22.74 ms` | **`20.69 ms`** (`20.64–20.79 ms`) | **`-16.47 ms` (`1.80×`)** |
 | Steady decode step (15 s med) | — | `22.95 ms` | **`21.05 ms`** | — |
 | Asymptotic RTF (`step / 66.67 ms`) | `0.557` | `0.341` | **`0.310`** (`MED`: `0.316`) | **`3.23×` real-time** |
-| Short-clip RTF (~4 s) | `0.704` | `0.449` | **`0.413`** (`0.392–0.424`) | **`1.70×` faster** |
+| Short-clip RTF (~4 s) | `0.704` | `0.449` | **`0.413`** (`v3.2` warm mean: **`0.401`**) | **`1.76×` faster** |
 | Audio clipping | `0.0000%` | `0.0000%` | **`0.0000%`** | Unchanged |
 | `MemAvailable` / `Swap` (co-hosted) | `29 GiB` / `0 B` | `29 GiB` / `0 B` | **`29.5 GiB` / `0 B`** | Unchanged |
 
@@ -101,6 +101,11 @@ Evaluated at `44.1 kHz` mono s16le over HTTP `/v1/audio/speech` (`"stream": true
   - `P17`: `"eight-bit"` → `"8-bit"`
   - `MED (15.33 s)`: `"forty-five"` / `"capitol"` → `"45"` / `"capital"`
 
+**Recipe v3.2 Verification (`data/tts_eval_zonos3_v32_native.json`, plain `#1488` `instructions` + `#1490` speaker cache):**
+- **Cold → Warm `#1490` TTFA:** `491.8 ms` → **`439.2 ms`** (6-prompt `aria_warm` mean, `-52.6 ms`); `marcus_warm` `492.5 ms` → **`439.4 ms`**; re-hitting `aria_warm` **`442.1 ms`** (multi-voice LRU cache hit).
+- **Throughput & Fidelity:** **`0.401`** mean RTF, **`21.00 ms/step`** (`0.315` asym RTF), **`0.0000%`** clipping, `37,093 MiB` VRAM, distinct per-request `seed` outputs verified.
+- **ASR Roundtrip (`12/12` clips, `0.00%` semantic WER):** `11/12` word-for-word exact + `1/12` pure digit normalization (`"forty-four point one"` → `"44.1"`), zero first-word drop and zero instruction leakage across plain-instructions, no-instructions, and legacy-`<|pad|>` clips.
+
 ---
 
 ## 🧩 Single-Spark Co-Hosting & Memory Budget
@@ -121,7 +126,7 @@ Running ZONOS3-Small **TP1 on Node 2 only** keeps the entire dual-rail ConnectX-
 
 ## 🚀 Quick Start
 
-This recipe integrates with [`llm-switch`](https://github.com/nepenth/llm-switch) using the included [`profiles/zonos3-small-v3-flare.conf`](profiles/zonos3-small-v3-flare.conf) profile and FHS systemd template [`systemd/flare-zonos3-tts.service`](systemd/flare-zonos3-tts.service).
+This recipe integrates with [`llm-switch`](https://github.com/nepenth/llm-switch) using the included [`profiles/zonos3-small-v32-flare.conf`](profiles/zonos3-small-v32-flare.conf) profile and FHS systemd template [`systemd/flare-zonos3-tts.service`](systemd/flare-zonos3-tts.service).
 
 ### 1. Copy Recipe & Export Native Core
 
@@ -137,7 +142,7 @@ export IGNITION_BIN=/opt/flare/venv/bin/ignition
 ### 2. Serve with Hyperflare
 
 ```bash
-flare run /var/cache/zonos3-small/cores/models/zonos3-hf/<EXPORT_TAG_V3> \
+flare run /var/cache/zonos3-small/cores/models/zonos3-hf/<EXPORT_TAG_V32> \
   --host 127.0.0.1 --port 8021 \
   --core-cache /var/cache/zonos3-small/cores \
   --audio-voices-dir /var/lib/flare-voice/voice-store \
@@ -146,7 +151,7 @@ flare run /var/cache/zonos3-small/cores/models/zonos3-hf/<EXPORT_TAG_V3> \
   --memory-limit -16G --kv-cache-limit 2048
 ```
 
-Or install [`systemd/flare-zonos3-tts.service`](systemd/flare-zonos3-tts.service) (dedicated `flare` `nologin` user, FHS paths only) and replace `<EXPORT_TAG_V3>`.
+Or install [`systemd/flare-zonos3-tts.service`](systemd/flare-zonos3-tts.service) (dedicated `flare` `nologin` user, FHS paths only) and replace `<EXPORT_TAG_V32>`.
 
 ### 3. Test Streaming PCM & Run the 20-Prompt Eval Suite
 
@@ -176,9 +181,11 @@ python3 benchmarks/tts_eval_zonos3.py asr
 zonos3-small-dgx-spark/
 ├── assets/                          # Paired .svg + 2x .png release cards
 ├── benchmarks/tts_eval_zonos3.py    # 20-prompt streaming TTS + optional ASR roundtrip eval
-├── data/tts_eval_zonos3_v3_native.json
-├── profiles/zonos3-small-v3-flare.conf  # llm-switch profile template
-├── recipe/zonos3_small/             # Complete 17-file native Hyperflare Recipe v3
+├── data/
+│   ├── tts_eval_zonos3_v3_native.json
+│   └── tts_eval_zonos3_v32_native.json
+├── profiles/zonos3-small-v32-flare.conf # llm-switch profile template (v3/v3.1 also archived)
+├── recipe/zonos3_small/             # Complete 17-file native Hyperflare Recipe v3.2
 ├── scripts/
 │   ├── check-privacy.sh             # Generic structural privacy & secret scanner
 │   └── export-core.sh               # Reproducible TP1 export wrapper

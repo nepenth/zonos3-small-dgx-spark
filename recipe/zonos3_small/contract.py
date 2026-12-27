@@ -14,14 +14,16 @@ from .config import PAGE_TOKENS, SAMPLE_RATE
 
 AUDIO_FEATURE_SLOTS = 8
 
-SPEECH_FRONTEND = {
-    k: v for k, v in c.speech_frontend(
-        languages=("auto", "en", "es", "fr", "de", "it", "pt", "ja", "ko", "zh"),
-        default_language="auto",
-        supports_instructions=True,
-    ).items()
-    if k not in ("default_max_tokens_per_input_token", "default_max_tokens_offset")
-}
+SPEECH_FRONTEND = c.speech_frontend(
+    languages=("auto", "en", "es", "fr", "de", "it", "pt", "ja", "ko", "zh"),
+    default_language="auto",
+    supports_instructions=True,
+    prompt_format=c.speech_prompt_format(
+        add_special_tokens=False,
+        input_text_prefix="",
+        instructions_suffix_tokens=(1,),
+    ),
+)
 
 AUDIO_INPUT = c.audio_input_capacity(
     sample_rate=SAMPLE_RATE,

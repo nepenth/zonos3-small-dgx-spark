@@ -288,27 +288,23 @@ class PreparedZonos3Prefill:
         # Build Chat Format v1 rows on GPU (fixed [256, 11], zero host sync)
         # No inst:   [SYSTEM, TTS, (SPEAKER:1, AUDIO, <ref>), USER, <text>, ASSISTANT, AUDIO]
         # With inst: [SYSTEM, TTS, (SPEAKER:1, AUDIO, <ref>), <inst>, USER, <text>, ASSISTANT, AUDIO]
-        # Instructions are delimited from spoken text by <|pad|> (raw BPE id == 1), stripping an
-        # optional immediately following newline token (id == 200) inserted by Helios.
+        # Helios #1488 SpeechPromptFormat tokenizes instructions and input independently with
+        # instructions_suffix_tokens=(1,) (<|pad|>), emitting [inst..., 1, text...] with no newline.
         raw_ids = metadata.token_ids.long()
         m_len = raw_ids.shape[0]
         r_idx = torch.arange(m_len, dtype=torch.long, device=dev)
         is_sep = (r_idx < q_len) & (raw_ids == 1)
         has_sep = is_sep.any()
         first_sep = torch.where(is_sep, r_idx, torch.full_like(r_idx, m_len)).amin().clamp(0, max(m_len - 1, 0))
-        next_pos = (first_sep + 1).clamp(0, max(m_len - 1, 0))
-        drop_nl = torch.where(
-            has_sep & (first_sep + 1 < q_len) & (raw_ids.index_select(0, next_pos)[0] == 200),
-            torch.ones_like(q_len),
-            torch.zeros_like(q_len),
-        )
+        last_sep = torch.where(is_sep, r_idx, torch.zeros_like(r_idx)).amax().clamp(0, max(m_len - 1, 0))
 
         prefix_len = torch.where(has_ref, 5 + ref_len, torch.full_like(ref_len, 3))
         base = prefix_len - 1
         inst_end = base + first_sep
         user_pos = torch.where(has_sep, inst_end, base)
         text_start = user_pos + 1
-        text_end = torch.where(has_sep, base + q_len - drop_nl, base + 1 + q_len)
+        text_len = torch.where(has_sep, (q_len - last_sep - 1).clamp(min=0), q_len)
+        text_end = text_start + text_len
         suffix_len = 2 if self.terminal else 0
         total_real = (text_end + suffix_len).clamp(1, self.prefill_tokens)
 
@@ -325,7 +321,7 @@ class PreparedZonos3Prefill:
         text_col = torch.where(is_inst, in_inst, text_col)
         text_col = torch.where(p == user_pos, torch.full_like(text_col, USER), text_col)
 
-        src_pos_text = torch.where(has_sep, p - base + drop_nl, p - text_start).clamp(0, max(m_len - 1, 0))
+        src_pos_text = torch.where(has_sep, p - text_start + last_sep + 1, p - text_start).clamp(0, max(m_len - 1, 0))
         in_text = raw_ids.index_select(0, src_pos_text) + BPE_OFFSET
         is_text = (p >= text_start) & (p < text_end)
         text_col = torch.where(is_text, in_text, text_col)

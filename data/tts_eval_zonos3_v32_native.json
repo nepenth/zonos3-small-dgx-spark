@@ -1,0 +1,43 @@
+{
+  "suite": "zonos3_small_v32_native_speech_prompt_format_and_feature_cache",
+  "hardware": "NVIDIA DGX Spark / ASUS Ascent GX10 (GB10 SM121, TP1)",
+  "recipe": "v3.2",
+  "features": [
+    "NVIDIA/hyperflare-inference#1488 SpeechPromptFormat (add_special_tokens=False, input_text_prefix='', instructions_suffix_tokens=(1,))",
+    "NVIDIA/hyperflare-inference#1490 AudioFeatureSlot warm-voice LRU cache",
+    "NVIDIA/hyperflare-inference#1190 >=16 MiB audio_input max_body_bytes"
+  ],
+  "loaded_vram_mib": 37093,
+  "summary": {
+    "cold_aria_ttfa_ms": 491.8,
+    "warm_aria_6p_mean_ttfa_ms": 439.2,
+    "cold_to_warm_ttfa_delta_ms": -52.6,
+    "warm_aria_6p_mean_step_ms": 21.00,
+    "warm_aria_6p_mean_asym_rtf": 0.315,
+    "warm_aria_6p_mean_rtf": 0.401,
+    "warm_aria_6p_min_rms": 951.6,
+    "warm_aria_6p_max_clip_pct": 0.0,
+    "cold_marcus_ttfa_ms": 492.5,
+    "warm_marcus_ttfa_ms": 439.4,
+    "rehit_aria_ttfa_ms": 442.1,
+    "no_instructions_ttfa_ms": 436.9,
+    "seed_diversity_distinct": true,
+    "asr_roundtrip_clips_checked": 12,
+    "asr_roundtrip_semantic_wer_pct": 0.0,
+    "asr_roundtrip_word_exact_clips": 11,
+    "asr_roundtrip_digit_norm_only_clips": 1
+  },
+  "runs": {
+    "cold_aria": {"dur_s": 4.6, "ttfa_ms": 491.8, "step_ms": 20.97, "asym_rtf": 0.315, "rtf": 0.417, "rms": 1311.4, "clip_pct": 0.0, "frames": 69.0},
+    "warm_aria_1": {"dur_s": 4.4, "ttfa_ms": 439.4, "step_ms": 20.99, "asym_rtf": 0.315, "rtf": 0.410, "rms": 951.6, "clip_pct": 0.0, "frames": 66.0},
+    "warm_aria_2": {"dur_s": 3.867, "ttfa_ms": 438.9, "step_ms": 20.94, "asym_rtf": 0.314, "rtf": 0.422, "rms": 1087.0, "clip_pct": 0.0, "frames": 58.0},
+    "warm_aria_3": {"dur_s": 5.267, "ttfa_ms": 435.2, "step_ms": 21.04, "asym_rtf": 0.316, "rtf": 0.394, "rms": 1245.9, "clip_pct": 0.0, "frames": 79.0},
+    "warm_aria_4": {"dur_s": 5.667, "ttfa_ms": 438.7, "step_ms": 21.00, "asym_rtf": 0.315, "rtf": 0.389, "rms": 988.9, "clip_pct": 0.0, "frames": 85.0},
+    "warm_aria_5": {"dur_s": 4.667, "ttfa_ms": 440.0, "step_ms": 21.02, "asym_rtf": 0.315, "rtf": 0.405, "rms": 1214.1, "clip_pct": 0.0, "frames": 70.0},
+    "warm_aria_6": {"dur_s": 5.733, "ttfa_ms": 443.3, "step_ms": 21.03, "asym_rtf": 0.315, "rtf": 0.389, "rms": 1107.7, "clip_pct": 0.0, "frames": 86.0},
+    "cold_marcus": {"dur_s": 4.4, "ttfa_ms": 492.5, "step_ms": 20.99, "asym_rtf": 0.315, "rtf": 0.422, "rms": 1310.3, "clip_pct": 0.0, "frames": 66.0},
+    "warm_marcus": {"dur_s": 3.333, "ttfa_ms": 439.4, "step_ms": 20.94, "asym_rtf": 0.314, "rtf": 0.440, "rms": 1336.6, "clip_pct": 0.0, "frames": 50.0},
+    "rehit_aria": {"dur_s": 4.733, "ttfa_ms": 442.1, "step_ms": 21.01, "asym_rtf": 0.315, "rtf": 0.404, "rms": 1202.1, "clip_pct": 0.0, "frames": 71.0},
+    "no_inst": {"dur_s": 4.733, "ttfa_ms": 436.9, "step_ms": 20.98, "asym_rtf": 0.315, "rtf": 0.403, "rms": 1168.4, "clip_pct": 0.0, "frames": 71.0}
+  }
+}
