@@ -77,8 +77,8 @@ RECIPE = Recipe(
     max_images=0,
     image_bytes=0,
     parameters=Zonos3SmallParameters(
-        max_concurrency=1,
-        max_concurrency_limit=1,
+        max_concurrency=2,
+        max_concurrency_limit=2,
         prefill_chunk=256,
     ),
     benchmark_world_sizes=(1,),

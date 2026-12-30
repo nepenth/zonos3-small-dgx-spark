@@ -1,7 +1,7 @@
 [Unit]
-Description=Hyperflare ZONOS3-Small native TP1 streaming TTS (Recipe v3.2, 44.1 kHz)
-After=network-online.target flare-rank1.service
-Wants=network-online.target
+Description=Hyperflare ZONOS3-Small native TP1 streaming TTS (Recipe v3.3, C=2, 44.1 kHz, MPS + high stream priority)
+After=network-online.target nvidia-cuda-mps.service
+Wants=network-online.target nvidia-cuda-mps.service
 StartLimitIntervalSec=300
 StartLimitBurst=5
 
@@ -12,10 +12,11 @@ Group=flare
 WorkingDirectory=/var/lib/flare
 Environment=HOME=/var/lib/flare
 Environment=XDG_CACHE_HOME=/var/cache/zonos3-small
+Environment=CUDA_MPS_PIPE_DIRECTORY=/run/nvidia-mps
 OOMScoreAdjust=500
 LimitNOFILE=1048576
 LimitMEMLOCK=infinity
-ExecStart=/opt/flare/bin/flare run /var/cache/zonos3-small/cores/models/zonos3-hf/<EXPORT_TAG_V32> --host 127.0.0.1 --port 8021 --core-cache /var/cache/zonos3-small/cores --audio-voices-dir /var/lib/flare-voice/voice-store --publisher-keys /etc/flare/publisher-keys.json --trust-store /etc/flare/trust.toml --memory-limit -6G --kv-cache-limit 2048
+ExecStart=/opt/flare/bin/flare run /var/cache/zonos3-small/cores/models/zonos3-hf/<EXPORT_TAG_V33> --host 127.0.0.1 --port 8021 --core-cache /var/cache/zonos3-small/cores --audio-voices-dir /var/lib/flare-voice/voice-store --publisher-keys /etc/flare/publisher-keys.json --trust-store /etc/flare/trust.toml --memory-limit -6G --kv-cache-limit 2048 --cuda-stream-priority high
 Restart=on-failure
 RestartSec=10
 TimeoutStopSec=30

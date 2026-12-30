@@ -7,12 +7,12 @@
 [![Hardware](https://img.shields.io/badge/Hardware-1%C3%97%20DGX%20Spark%20%2F%20GB10%20SM121-0ea5e9?style=for-the-badge&logo=nvidia&logoColor=white)](#single-spark-co-hosting--memory-budget)
 [![Weights](https://img.shields.io/badge/Weights-Stock%20NVFP4%20MoE%20%2B%20Q8__0%20A16-10b981?style=for-the-badge)](#what-makes-recipe-v3-tick)
 [![Audio](https://img.shields.io/badge/Audio-44.1%20kHz%20Streaming%20PCM%20%C2%B7%20Zero--Shot%20Cloning-8b5cf6?style=for-the-badge)](#20-prompt-tts--asr-roundtrip-evaluation)
-[![Setup](https://img.shields.io/badge/Setup-Recipe%20v3.2%20%C2%B7%20SM121%20TP1-06b6d4?style=for-the-badge)](#recipe-v1--v2--v3-progression)
+[![Setup](https://img.shields.io/badge/Setup-Recipe%20v3.3%20%C2%B7%20SM121%20TP1%20%C2%B7%20C%3D2-06b6d4?style=for-the-badge)](#recipe-v1--v2--v3-progression)
 [![License](https://img.shields.io/badge/License-Apache--2.0-334155?style=for-the-badge)](LICENSE)
 
 <p align="center">
-  <strong>Native Hyperflare Recipe v3.2 (TP1 · 2-Stream CUDA-Graph Overlap · Custom Triton Fusions · Native <code>#1488</code> <code>SpeechPromptFormat</code> &amp; <code>#1490</code> Speaker Feature Cache) for official stock <a href="https://huggingface.co/Zyphra/ZONOS3-Small"><code>Zyphra/ZONOS3-Small</code></a> streaming TTS on a single NVIDIA DGX Spark / ASUS Ascent GX10 (GB10 SM121).</strong><br />
-  <strong>20.69–21.00 ms/step</strong> steady decode (<strong>0.310–0.315</strong> asymptotic RTF · <strong>3.2×</strong> faster than real-time · <strong>1.80×</strong> faster than Recipe v1) · <strong>439.2 ms</strong> warm streaming TTFA with <code>#1490</code> speaker cache (<strong>-52.6 ms</strong> cold→warm, <strong>-32.7%</strong> vs v1) · <strong>0.401</strong> short-clip RTF (~4–5 s) · <strong>12/12</strong> v3.2 plain-<code>instructions</code> clips <code>0.00%</code> semantic WER (<strong>0.0000%</strong> clipping) · <strong>36.7–37.1 GiB</strong> loaded VRAM leaving <strong>29.5 GiB</strong> <code>MemAvailable</code> alongside a live 95B TP2 LLM with zero RoCEv2 interference.
+  <strong>Native Hyperflare Recipe v3.3 (TP1 · <code>max_concurrency=2</code> · 2-Stream CUDA-Graph Overlap · Custom Triton Fusions · Native <code>#1488</code> <code>SpeechPromptFormat</code>, <code>#1490</code> Speaker Feature Cache &amp; <code>#1649</code> Stream Priority + CUDA MPS) for official stock <a href="https://huggingface.co/Zyphra/ZONOS3-Small"><code>Zyphra/ZONOS3-Small</code></a> streaming TTS on a single NVIDIA DGX Spark / ASUS Ascent GX10 (GB10 SM121).</strong><br />
+  <strong>20.69–21.00 ms/step</strong> steady decode (<strong>0.310–0.315</strong> asymptotic RTF · <strong>3.2×</strong> faster than real-time) · <strong>0.328–0.331</strong> combined <code>C=2</code> RTF (same &amp; mixed voice, <strong>0.00%</strong> WER) · <strong>93.2% → 0.2%</strong> frames <code>&gt;50 ms</code> under active 95B <code>C=4</code> LLM load (CUDA MPS + <code>--cuda-stream-priority high</code>, <strong>+21.7%</strong> LLM tok/s during TTS) · <strong>439–454 ms</strong> warm streaming TTFA · <strong>0.0000%</strong> clipping · <strong>37.16 GiB</strong> loaded VRAM with <code>Swap: 0 B</code>.
 </p>
 
 [What Makes Recipe v3 Tick](#-what-makes-recipe-v3-tick) ·
@@ -108,6 +108,26 @@ Evaluated at `44.1 kHz` mono s16le over HTTP `/v1/audio/speech` (`"stream": true
 
 ---
 
+**Recipe v3.3 Verification (`max_concurrency=2` + `#1649` `--cuda-stream-priority high` + CUDA MPS):**
+- **Multi-slot `C=2` uncontended (13/13 graphs, `37.16 GiB` loaded, `0.2 GiB` KV, `CUBLAS_WORKSPACE_CONFIG=:4096:8`):**
+  - `C=1`: `486.3 ms` cold / `453.7 ms` warm TTFA, `0.394` RTF, `0.0000%` clip, distinct per-request `seed` hashes.
+  - `C=2` same-voice: `3.993 s` wall for `12.067 s` audio (**`0.331` combined RTF**, `792.7–829.0 ms` TTFA, `0.0000%` clip).
+  - `C=2` mixed-voice: `4.028 s` wall for `12.267 s` audio (**`0.328` combined RTF**, `796.3–831.3 ms` TTFA, `0.0000%` clip).
+  - `C=2` ITL (`506` frames): **`32.88 ms` mean** (`0.8% > 50 ms`). **4/4** concurrent WAVs transcribed verbatim (`0.00%` WER, zero cross-slot leakage).
+- **Controlled A/B under sustained `C=4` 95B TP2 LLM load on the same GB10 SM121 GPU (`User=flare` CUDA MPS, `61 MiB` server overhead, `Swap: 0 B`, `0` Xids):**
+
+| Metric | Baseline (No MPS, `normal`) | **CUDA MPS + `--cuda-stream-priority high`** | Delta |
+| :--- | :---: | :---: | :---: |
+| TTS `C=1` frames `> 50 ms` | `93.2%` (`573/615`) | **`0.2%`** (`1/612`) | **`-99.8%` (`466×` fewer)** |
+| TTS `C=1` mean ITL | `51.30 ms` | **`43.08 ms`** | **`-16.0%`** |
+| TTS `C=1` TTFA median (max) | `1,032.3 ms` (`1,037.5 ms`) | **`807.1 ms`** (`818.4 ms`) | **`-225.2 ms` (`-21.8%`)** |
+| TTS `C=1` RTF mean (max) | `0.928` (`0.938`) | **`0.770`** (`0.778`) | **`-17.0%`** |
+| TTS `C=2` burst TTFA median | `1,792.1 ms` | **`1,542.9 ms`** | **`-249.2 ms` (`-13.9%`)** |
+| Co-hosted LLM `C=4` agg tok/s *during TTS* | `111.2 tok/s` | **`135.3 tok/s`** | **`+21.7%`** |
+| Co-hosted LLM idle `C=1` / `C=4` | `87.8` / `180.8 tok/s` | `84.4` / `163.6 tok/s` | `-3.9%` / `-9.5%` |
+
+- *Hardware note:* `CUDA_MPS_ACTIVE_THREAD_PERCENTAGE=80` on the background LLM rank was cleanly rejected by `prefill4096` (`requires at least 40 compute SMs, but device has 38 SMs`), so leaving the LLM uncapped at `100%` SMs with `--cuda-stream-priority high` on TTS yields the best balance.
+
 ## 🧩 Single-Spark Co-Hosting & Memory Budget
 
 <p align="center">
@@ -120,7 +140,7 @@ Running ZONOS3-Small **TP1 on Node 2 only** keeps the entire dual-rail ConnectX-
 - **Clean memory headroom:** `46.5 GiB` (LLM rank 1) + `37.1–37.3 GiB` (ZONOS3-Small TP1) leaves **`29.5 GiB` `MemAvailable`** on Node 2 (`Swap: 0 B`, `0` Xids) when co-hosted with a TP2 LLM alone, or **`~7.2–7.6 GiB` `MemAvailable`** when also co-hosting a TP2 Voice Thinker (`21.5 GiB` on Node 2, with ATD placed on Node 1 and `--memory-limit -6G` on ZONOS3-Small starting *before* Thinker rank 1).
 - **Serving contract notes:**
   - Outputs **`44.1 kHz` mono s16le PCM** (`2940` samples/frame @ `15 Hz`) — resample downstream if a voice client expects `24 kHz` or `16 kHz`.
-  - Current native core is **TTS-only (`max_concurrency = 1`)**; pair with a separate ASR service for full-duplex voice.
+  - Current native core supports **`max_concurrency = 2`** (overlapping 2 synthesis streams/clauses concurrently; `FLARE_TTS_CONCURRENCY=2` in gateway); pair with a separate ASR service for full-duplex voice.
 
 ---
 

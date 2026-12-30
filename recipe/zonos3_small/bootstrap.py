@@ -213,7 +213,7 @@ class PreparedZonos3AudioEncode:
 
 
 class PreparedZonos3Prefill:
-    """Single-slot CUDA-graph-safe Chat Format v1 TTS prefill (batch=1, fixed chunk=256)."""
+    """Slot-indexed CUDA-graph-safe Chat Format v1 TTS prefill (batch=1, fixed chunk=256)."""
 
     def __init__(
         self,
@@ -230,6 +230,7 @@ class PreparedZonos3Prefill:
         *,
         prefill_tokens: int,
         terminal: bool,
+        max_slots: int = 1,
         session,
     ) -> None:
         self.bb = backbone
@@ -244,7 +245,9 @@ class PreparedZonos3Prefill:
         self.audio_pcm_out = audio_pcm_out
         self.prefill_tokens = prefill_tokens
         self.terminal = terminal
+        self.max_slots = max(1, int(max_slots))
         dev = frame.device
+        self.scratch_slot = torch.tensor([self.max_slots], dtype=torch.long, device=dev)
         self.tok_buf = torch.full((prefill_tokens, N_CODEBOOKS + 1), AUDIO_PAD_ID, dtype=torch.long, device=dev)
         self.pos_buf = torch.arange(prefill_tokens, dtype=torch.long, device=dev)
         self.ref_idx = torch.arange(4, 4 + MAX_REF_ROWS, dtype=torch.long, device=dev)
@@ -272,8 +275,9 @@ class PreparedZonos3Prefill:
         dev = self.frame.device
         validation, present = self.batch.validate()
         metadata = self.batch.begin(validation, present=present)
-        slot_id = self.batch.inputs.row_slot_ids[:1].long().clamp(0, 0)
+        slot_id = self.batch.inputs.row_slot_ids[:1].long().clamp(0, self.max_slots - 1)
         active = metadata.lengths[:1] > 0
+        exec_slot = torch.where(active, slot_id, self.scratch_slot)
         raw_state_row = self.batch.inputs.request_state_rows.index_select(0, slot_id)[:, 0].long()
         state_row = torch.where(active, raw_state_row.clamp(0, self.batch.pool.backing.shape[0] - 1), torch.zeros_like(raw_state_row))
         q_len = metadata.lengths[:1].long().clamp(0, self.prefill_tokens)
@@ -332,34 +336,49 @@ class PreparedZonos3Prefill:
         self.tok_buf[:, :N_CODEBOOKS].fill_(AUDIO_PAD_ID)
         self.tok_buf[:, N_CODEBOOKS].copy_(text_col)
 
-        # Reset single-slot backbone state cleanly before full prefill
-        self.bb.reset_state()
+        # Reset only this slot's backbone state (never disturb sibling active slots)
+        self.bb.reset_slot(exec_slot, torch.ones((1,), dtype=torch.bool, device=dev))
         last_idx = (total_real - 1).clamp(0, self.prefill_tokens - 1)
         audio_logits, _ = self.bb.forward_prefill(
             self.tok_buf, self.pos_buf,
             ref_rows=ref_rows, ref_idx=self.ref_idx, ref_mask=ref_mask,
-            real_len=total_real.to(torch.int32), head="audio",
+            real_len=total_real.to(torch.int32), slot_id=exec_slot, head="audio",
             last_only_idx=last_idx,
         )
         last_l = audio_logits.to(torch.bfloat16)  # [1, 10, 4098]
 
         pool = self.batch.pool
-        pool.reserved_region("last_logits").index_copy_(0, state_row, last_l)
-        pool.reserved_region("seq_pos").index_copy_(0, state_row, total_real.view(1, 1))
+        _masked_copy = lambda name, new_v: pool.reserved_region(name).index_copy_(
+            0, state_row,
+            torch.where(active.view((1,) + (1,) * (new_v.ndim - 1)), new_v, pool.reserved_region(name).index_select(0, state_row)),
+        )
+        _masked_copy("last_logits", last_l)
+        _masked_copy("seq_pos", total_real.view(1, 1))
         if self.terminal:
-            pool.reserved_region("shear_step").index_copy_(0, state_row, torch.zeros((1, 1), dtype=torch.int64, device=dev))
-            pool.reserved_region("eoa_step").index_copy_(0, state_row, torch.full((1, 1), -1, dtype=torch.int64, device=dev))
+            _masked_copy("shear_step", torch.zeros((1, 1), dtype=torch.int64, device=dev))
+            _masked_copy("eoa_step", torch.full((1, 1), -1, dtype=torch.int64, device=dev))
             req_seed = self.batch.requests.seed.index_select(0, slot_id).to(torch.int64).reshape(1, 1)
             init_rng = torch.where(req_seed != 0, req_seed, torch.full_like(req_seed, 42))
-            pool.reserved_region("rng_counter").index_copy_(0, state_row, init_rng)
-            pool.reserved_region("shear_ring").index_copy_(
-                0, state_row, torch.full((1, SHEAR_RING, N_CODEBOOKS), AUDIO_PAD_ID, dtype=torch.int64, device=dev)
+            _masked_copy("rng_counter", init_rng)
+            _masked_copy(
+                "shear_ring",
+                torch.full((1, SHEAR_RING, N_CODEBOOKS), AUDIO_PAD_ID, dtype=torch.int64, device=dev),
             )
-            pool.reserved_region("recent_codes").index_copy_(
-                0, state_row, torch.full((1, REPETITION_WINDOW, PENALTY_CODEBOOKS), -1, dtype=torch.int32, device=dev)
+            _masked_copy(
+                "recent_codes",
+                torch.full((1, REPETITION_WINDOW, PENALTY_CODEBOOKS), -1, dtype=torch.int32, device=dev),
             )
             self.voc.reset_slots_if(slot_id, active)
-            self.bb.save_state_to_row(pool, state_row)
+            old_gdn = pool.reserved_region("z3_gdn_state").index_select(0, state_row)
+            old_conv = pool.reserved_region("z3_conv_state").index_select(0, state_row)
+            old_kc = pool.reserved_region("z3_k_cache").index_select(0, state_row)
+            old_vc = pool.reserved_region("z3_v_cache").index_select(0, state_row)
+            self.bb.save_state_to_row(pool, state_row, slot_id=exec_slot)
+            inv = (~active).view(1, 1, 1, 1, 1)
+            pool.reserved_region("z3_gdn_state").index_copy_(0, state_row, torch.where(inv, old_gdn, pool.reserved_region("z3_gdn_state").index_select(0, state_row)))
+            pool.reserved_region("z3_conv_state").index_copy_(0, state_row, torch.where((~active).view(1, 1, 1, 1), old_conv, pool.reserved_region("z3_conv_state").index_select(0, state_row)))
+            pool.reserved_region("z3_k_cache").index_copy_(0, state_row, torch.where(inv, old_kc, pool.reserved_region("z3_k_cache").index_select(0, state_row)))
+            pool.reserved_region("z3_v_cache").index_copy_(0, state_row, torch.where(inv, old_vc, pool.reserved_region("z3_v_cache").index_select(0, state_row)))
 
         self.batch.finish(metadata)
         f_idx = self.frame.long().reshape(1)
@@ -375,7 +394,7 @@ class PreparedZonos3Prefill:
 
 
 class PreparedZonos3Decode:
-    """Single-slot CUDA-graph-safe autoregressive step (backbone + delayed sampler + Q8_0 streaming vocoder)."""
+    """Multi-slot CUDA-graph-safe autoregressive step (backbone + delayed sampler + Q8_0 streaming vocoder)."""
 
     def __init__(
         self,
@@ -387,6 +406,8 @@ class PreparedZonos3Decode:
         sequence: torch.Tensor,
         audio_pcm_out: torch.Tensor,
         *,
+        batch_size: int = 1,
+        max_slots: int = 1,
         max_kv_len: int,
         session,
         voc_stream: torch.cuda.Stream | None = None,
@@ -398,16 +419,18 @@ class PreparedZonos3Decode:
         self.frame = frame
         self.sequence = sequence
         self.audio_pcm_out = audio_pcm_out
+        self.batch_size = int(batch_size)
+        self.max_slots = max(1, int(max_slots))
         self.max_kv_len = max_kv_len
         self.voc_stream = voc_stream
         dev = frame.device
         self.cb_idx = torch.arange(N_CODEBOOKS, device=dev, dtype=torch.int64)
         self.kv_pos_idx = torch.arange(max_kv_len, device=dev, dtype=torch.int64).unsqueeze(0)
-        self.tok_d = torch.full((1, N_CODEBOOKS + 1), AUDIO_PAD_ID, dtype=torch.long, device=dev)
+        self.tok_d = torch.full((self.batch_size, N_CODEBOOKS + 1), AUDIO_PAD_ID, dtype=torch.long, device=dev)
         self.tok_d[:, N_CODEBOOKS] = TEXT_PAD_ID
-        self.logits_buf = torch.zeros((1, backbone.cfg.audio_vocab), dtype=torch.bfloat16, device=dev)
-        self.scratch_slot = torch.tensor([1], dtype=torch.long, device=dev)
-        self.ten_bf16 = torch.tensor([[10.0]], dtype=torch.bfloat16, device=dev)
+        self.logits_buf = torch.zeros((self.batch_size, backbone.cfg.audio_vocab), dtype=torch.bfloat16, device=dev)
+        self.scratch_slot = torch.tensor([self.max_slots], dtype=torch.long, device=dev)
+        self.ten_bf16 = torch.full((self.batch_size, 1), 10.0, dtype=torch.bfloat16, device=dev)
         self.sampling_cfg = AudioSamplingConfig()
 
         b, rows = batch.inputs, batch.rows
@@ -430,78 +453,125 @@ class PreparedZonos3Decode:
         dev = self.frame.device
         validation, present = self.batch.validate()
         metadata = self.batch.begin(validation, present=present)
-        slot_id = self.batch.inputs.row_slot_ids[:1].long().clamp(0, 0)
-        active = metadata.lengths[:1] > 0
-        raw_state_row = self.batch.inputs.request_state_rows.index_select(0, slot_id)[:, 0].long()
-        state_row = torch.where(active, raw_state_row.clamp(0, self.batch.pool.backing.shape[0] - 1), torch.zeros_like(raw_state_row))
+        bsz = self.batch_size
+        slot_ids = self.batch.inputs.row_slot_ids[:bsz].long().clamp(0, self.max_slots - 1)
+        active = metadata.lengths[:bsz] > 0
+        safe_slots = torch.where(active, slot_ids, self.scratch_slot.expand(bsz))
+        raw_state_rows = self.batch.inputs.request_state_rows.index_select(0, slot_ids)[:, 0].long()
+        state_rows = torch.where(
+            active,
+            raw_state_rows.clamp(0, self.batch.pool.backing.shape[0] - 1),
+            torch.zeros_like(raw_state_rows),
+        )
 
         pool = self.batch.pool
-        last_l = pool.reserved_region("last_logits").index_select(0, state_row)[0]  # [10, 4098]
-        recent = pool.reserved_region("recent_codes").index_select(0, state_row)[0]  # [96, 6]
-        s = pool.reserved_region("shear_step").index_select(0, state_row)[0]  # [1]
-        eo = pool.reserved_region("eoa_step").index_select(0, state_row)[0]  # [1]
-        rng = pool.reserved_region("rng_counter").index_select(0, state_row)[0]  # [1]
-        ring = pool.reserved_region("shear_ring").index_select(0, state_row)[0].clone()  # [16, 10]
-        seq_pos = pool.reserved_region("seq_pos").index_select(0, state_row)[0]  # [1]
+        rows_out = []
+        new_recents = []
+        new_eos = []
+        rings_out = []
+        s_list = []
+        rng_list = []
+        cur_pos_list = []
+        voc_dec_slots = []
+        voc_flush_slots = []
+        is_flush_list = []
+        samples_list = []
+        eos_idx_list = []
 
-        # 1. Pure-GPU delayed 10-codebook sampling (per-request params & seed)
-        req_params = self.batch.requests.parameters.index_select(0, slot_id)[0].float()
-        req_top_k = self.batch.requests.top_k.index_select(0, slot_id)[0].long()
-        row, new_recent, new_eo = sample_row_graph(
-            last_l, recent, s, eo, rng, max_frames=MAX_GEN_FRAMES, cfg=self.sampling_cfg,
-            temperature=req_params[0], top_p=req_params[1],
-            top_k=req_top_k, repetition_penalty=req_params[3],
-        )
-        ring.index_copy_(0, (s % SHEAR_RING).reshape(1), row.unsqueeze(0))
+        for i in range(bsz):
+            sid_i = slot_ids[i : i + 1]
+            sr_i = state_rows[i : i + 1]
+            act_i = active[i : i + 1]
+            last_l = pool.reserved_region("last_logits").index_select(0, sr_i)[0]  # [10, 4098]
+            recent = pool.reserved_region("recent_codes").index_select(0, sr_i)[0]  # [96, 6]
+            s = pool.reserved_region("shear_step").index_select(0, sr_i)[0]  # [1]
+            eo = pool.reserved_region("eoa_step").index_select(0, sr_i)[0]  # [1]
+            rng = pool.reserved_region("rng_counter").index_select(0, sr_i)[0]  # [1]
+            ring = pool.reserved_region("shear_ring").index_select(0, sr_i)[0].clone()  # [16, 10]
+            seq_pos = pool.reserved_region("seq_pos").index_select(0, sr_i)[0]  # [1]
 
-        # 2. Causal deshear & 1-frame holdback streaming vocode (single-pass decode_or_flush)
-        emit_f = s - (N_CODEBOOKS - 1)
-        emit_codec = active & (emit_f >= 0) & ((new_eo < 0) | (emit_f < new_eo))
-        gather_rows = (emit_f + self.cb_idx) % SHEAR_RING
-        frame_codes = ring[gather_rows, self.cb_idx].clamp(0, EOA_ID - 1).unsqueeze(0)  # [1, 10]
-        voc_slot_dec = torch.where(emit_codec, slot_id, self.scratch_slot)
-        is_flush = active & (new_eo >= 0) & (s == new_eo + (N_CODEBOOKS - 1))
-        voc_slot_flush = torch.where(is_flush, slot_id, self.scratch_slot)
+            # 1. Pure-GPU delayed 10-codebook sampling (per-request params & seed)
+            req_params = self.batch.requests.parameters.index_select(0, sid_i)[0].float()
+            req_top_k = self.batch.requests.top_k.index_select(0, sid_i)[0].long()
+            row, new_recent, new_eo = sample_row_graph(
+                last_l, recent, s, eo, rng, max_frames=MAX_GEN_FRAMES, cfg=self.sampling_cfg,
+                temperature=req_params[0], top_p=req_params[1],
+                top_k=req_top_k, repetition_penalty=req_params[3],
+            )
+            ring.index_copy_(0, (s % SHEAR_RING).reshape(1), row.unsqueeze(0))
 
-        emit_audio = (emit_codec & (emit_f > 0)) | is_flush
-        samples_val = torch.where(emit_audio, torch.full_like(s, SAMPLES_PER_FRAME), torch.zeros_like(s))
+            # 2. Causal deshear & 1-frame holdback streaming vocode
+            emit_f = s - (N_CODEBOOKS - 1)
+            emit_codec = act_i & (emit_f >= 0) & ((new_eo < 0) | (emit_f < new_eo))
+            gather_rows = (emit_f + self.cb_idx) % SHEAR_RING
+            frame_codes = ring[gather_rows, self.cb_idx].clamp(0, EOA_ID - 1)  # [10]
+            voc_slot_dec = torch.where(emit_codec, sid_i, self.scratch_slot)
+            is_flush = act_i & (new_eo >= 0) & (s == new_eo + (N_CODEBOOKS - 1))
+            voc_slot_flush = torch.where(is_flush, sid_i, self.scratch_slot)
+
+            emit_audio = (emit_codec & (emit_f > 0)) | is_flush
+            samples_val = torch.where(emit_audio, torch.full_like(s, SAMPLES_PER_FRAME), torch.zeros_like(s))
+            eos_idx = torch.where(is_flush, torch.full_like(s, EOA_ID), torch.zeros_like(s))
+
+            self.tok_d[i, :N_CODEBOOKS].copy_(row)
+            rows_out.append(frame_codes)
+            new_recents.append(new_recent)
+            new_eos.append(new_eo)
+            rings_out.append(ring)
+            s_list.append(s)
+            rng_list.append(rng)
+            cur_pos_list.append(seq_pos.clamp(0, self.max_kv_len - 1))
+            voc_dec_slots.append(voc_slot_dec)
+            voc_flush_slots.append(voc_slot_flush)
+            is_flush_list.append(is_flush)
+            samples_list.append(samples_val)
+            eos_idx_list.append(eos_idx)
+
+        frame_codes_b = torch.stack(rows_out, dim=0)  # [B, 10]
+        voc_dec_b = torch.cat(voc_dec_slots, dim=0)  # [B]
+        voc_flush_b = torch.cat(voc_flush_slots, dim=0)  # [B]
+        is_flush_b = torch.cat(is_flush_list, dim=0)  # [B]
+        cur_pos_b = torch.cat(cur_pos_list, dim=0)  # [B]
+        eos_idx_b = torch.cat(eos_idx_list, dim=0).view(bsz, 1)  # [B, 1]
 
         # 3. Deterministic EOS signaling to Helios (4096 on flush step, 0 otherwise)
         self.logits_buf.fill_(-1e4)
-        eos_idx = torch.where(is_flush, torch.full_like(s, EOA_ID), torch.zeros_like(s))
-        self.logits_buf.scatter_(1, eos_idx.view(1, 1), self.ten_bf16)
+        self.logits_buf.scatter_(1, eos_idx_b, self.ten_bf16)
+
+        def _commit_pool(next_audio_logits: torch.Tensor) -> None:
+            nl = next_audio_logits.to(torch.bfloat16)
+            for i in range(bsz):
+                sr_i = state_rows[i : i + 1]
+                act_i = active[i : i + 1]
+                def _mc(name: str, new_v: torch.Tensor) -> None:
+                    reg = pool.reserved_region(name)
+                    old_v = reg.index_select(0, sr_i)
+                    mask = act_i.view((1,) + (1,) * (new_v.ndim - 1))
+                    reg.index_copy_(0, sr_i, torch.where(mask, new_v, old_v))
+                _mc("last_logits", nl[i : i + 1])
+                _mc("recent_codes", new_recents[i].unsqueeze(0))
+                _mc("shear_ring", rings_out[i].unsqueeze(0))
+                _mc("shear_step", (s_list[i] + 1).view(1, 1))
+                _mc("eoa_step", new_eos[i].view(1, 1))
+                _mc("rng_counter", (rng_list[i] + 1).view(1, 1))
+                _mc("seq_pos", (cur_pos_list[i] + 1).view(1, 1))
 
         # 4. Run streaming vocoder concurrently with 48-layer backbone decode when voc_stream is set
-        self.tok_d[0, :N_CODEBOOKS].copy_(row)
-        cur_pos = seq_pos.clamp(0, self.max_kv_len - 1)
-
         if self.voc_stream is not None:
             main_stream = torch.cuda.current_stream(dev)
             self.voc_stream.wait_stream(main_stream)
             with torch.cuda.stream(self.voc_stream):
-                pcm_out = self.voc.decode_or_flush(frame_codes, voc_slot_dec, is_flush, voc_slot_flush)
+                pcm_out = self.voc.decode_or_flush(frame_codes_b, voc_dec_b, is_flush_b, voc_flush_b)
                 self.audio_pcm_out.copy_(pcm_out)
                 del pcm_out
-            next_audio_logits, _ = self.bb.forward_decode_step(self.tok_d, cur_pos, None, head="audio")
-            pool.reserved_region("last_logits").index_copy_(0, state_row, next_audio_logits.to(torch.bfloat16))
-            pool.reserved_region("recent_codes").index_copy_(0, state_row, new_recent.unsqueeze(0))
-            pool.reserved_region("shear_ring").index_copy_(0, state_row, ring.unsqueeze(0))
-            pool.reserved_region("shear_step").index_copy_(0, state_row, (s + 1).view(1, 1))
-            pool.reserved_region("eoa_step").index_copy_(0, state_row, new_eo.view(1, 1))
-            pool.reserved_region("rng_counter").index_copy_(0, state_row, (rng + 1).view(1, 1))
-            pool.reserved_region("seq_pos").index_copy_(0, state_row, (cur_pos + 1).view(1, 1))
+            next_audio_logits, _ = self.bb.forward_decode_step(self.tok_d, cur_pos_b, None, slot_ids=safe_slots, head="audio")
+            _commit_pool(next_audio_logits)
             main_stream.wait_stream(self.voc_stream)
         else:
-            pcm_out = self.voc.decode_or_flush(frame_codes, voc_slot_dec, is_flush, voc_slot_flush)
+            pcm_out = self.voc.decode_or_flush(frame_codes_b, voc_dec_b, is_flush_b, voc_flush_b)
             self.audio_pcm_out.copy_(pcm_out)
-            next_audio_logits, _ = self.bb.forward_decode_step(self.tok_d, cur_pos, None, head="audio")
-            pool.reserved_region("last_logits").index_copy_(0, state_row, next_audio_logits.to(torch.bfloat16))
-            pool.reserved_region("recent_codes").index_copy_(0, state_row, new_recent.unsqueeze(0))
-            pool.reserved_region("shear_ring").index_copy_(0, state_row, ring.unsqueeze(0))
-            pool.reserved_region("shear_step").index_copy_(0, state_row, (s + 1).view(1, 1))
-            pool.reserved_region("eoa_step").index_copy_(0, state_row, new_eo.view(1, 1))
-            pool.reserved_region("rng_counter").index_copy_(0, state_row, (rng + 1).view(1, 1))
-            pool.reserved_region("seq_pos").index_copy_(0, state_row, (cur_pos + 1).view(1, 1))
+            next_audio_logits, _ = self.bb.forward_decode_step(self.tok_d, cur_pos_b, None, slot_ids=safe_slots, head="audio")
+            _commit_pool(next_audio_logits)
 
         self.batch.finish(metadata)
         self.sampling.run(self.logits_buf)
@@ -509,15 +579,34 @@ class PreparedZonos3Decode:
         rec = self.completion.records.index_select(0, f_idx).squeeze(0).clone()
         rec[:, AUDIO_SAMPLES_FIELD].zero_()
         col7 = torch.zeros((rec.shape[0],), dtype=torch.int64, device=dev)
-        col7.index_copy_(0, slot_id, samples_val.reshape(1).to(torch.int64))
+        for i in range(bsz):
+            sid_i = slot_ids[i : i + 1]
+            act_i = active[i : i + 1]
+            val_i = samples_list[i].reshape(1).to(torch.int64)
+            col7.index_copy_(0, sid_i, torch.where(act_i, val_i, col7.index_select(0, sid_i)))
         rec[:, AUDIO_SAMPLES_FIELD] = col7
         self.completion.records.index_copy_(0, f_idx, rec.unsqueeze(0))
 
 
 class PreparedZonos3Resume:
-    """Minimal resume graph (loads state row and emits 0 samples so decode continues cleanly)."""
+    """Slot-indexed resume graph (loads state rows and emits 0 samples so decode continues cleanly)."""
 
-    def __init__(self, backbone, vocoder, pool, requests, inputs, completion, frame, sequence, audio_pcm_out, session):
+    def __init__(
+        self,
+        backbone,
+        vocoder,
+        pool,
+        requests,
+        inputs,
+        completion,
+        frame,
+        sequence,
+        audio_pcm_out,
+        *,
+        batch_size: int = 1,
+        max_slots: int = 1,
+        session,
+    ):
         self.bb = backbone
         self.voc = vocoder
         self.pool = pool
@@ -527,20 +616,27 @@ class PreparedZonos3Resume:
         self.frame = frame
         self.sequence = sequence
         self.audio_pcm_out = audio_pcm_out
-        self.logits_buf = torch.zeros((1, backbone.cfg.audio_vocab), dtype=torch.bfloat16, device=frame.device)
-        self.logits_buf[0, 0] = 10.0
+        self.batch_size = int(batch_size)
+        self.max_slots = max(1, int(max_slots))
+        self.logits_buf = torch.zeros((self.batch_size, backbone.cfg.audio_vocab), dtype=torch.bfloat16, device=frame.device)
+        self.logits_buf[:, 0] = 10.0
         self.sampling = PreparedSampling(
-            self.logits_buf, requests, inputs.row_slot_ids[:1], inputs.row_generations[:1],
+            self.logits_buf, requests, inputs.row_slot_ids[:self.batch_size], inputs.row_generations[:self.batch_size],
             inputs.live_rows, completion, frame, sequence, sample_enabled=None,
         )
         self.sampling.prepare()
         self.sampling.functional(session=session)
 
     def __call__(self) -> None:
-        slot_id = self.inputs.row_slot_ids[:1].long().clamp(0, 0)
-        state_row = self.inputs.request_state_rows.index_select(0, slot_id)[:, 0].long().clamp(0, self.pool.backing.shape[0] - 1)
-        self.bb.load_state_from_row(self.pool, state_row)
-        self.voc.reset_slots_if(slot_id, torch.ones((1,), dtype=torch.bool, device=self.frame.device))
+        bsz = self.batch_size
+        dev = self.frame.device
+        slot_ids = self.inputs.row_slot_ids[:bsz].long().clamp(0, self.max_slots - 1)
+        max_rows = self.pool.backing.shape[0] - 1
+        for i in range(bsz):
+            sid_i = slot_ids[i : i + 1]
+            sr_i = self.inputs.request_state_rows.index_select(0, sid_i)[:, 0].long().clamp(0, max_rows)
+            self.bb.load_state_from_row(self.pool, sr_i, slot_id=sid_i)
+        self.voc.reset_slots_if(slot_ids, torch.ones((bsz,), dtype=torch.bool, device=dev))
         self.audio_pcm_out.zero_()
         self.sampling.run(self.logits_buf)
         f_idx = self.frame.long().reshape(1)
@@ -559,11 +655,14 @@ def prepare_model(snapshot, config: PreparationConfig, *, progress=None, core_st
 
     with phase(progress, "Inspect checkpoint"):
         model_cfg = Zonos3SmallConfig.from_json(snapshot / "config.json")
+        slots = request_capacity(config.max_active)
         identity = hashlib.sha256(
-            json.dumps({"model": "zonos3_small", "dense_quant": "q8_0", "moe": "nvfp4_a16"}, sort_keys=True).encode()
+            json.dumps(
+                {"model": "zonos3_small", "dense_quant": "q8_0", "moe": "nvfp4_a16", "max_slots": slots},
+                sort_keys=True,
+            ).encode()
         ).hexdigest()
 
-    slots = request_capacity(config.max_active)  # 1
     max_kv_len = config.context  # 1024
     blocks = config.context // PAGE_TOKENS
     snapshots = 1
@@ -686,6 +785,7 @@ def prepare_model(snapshot, config: PreparationConfig, *, progress=None, core_st
         )
         backbone = Zonos3SmallBackbone(
             bw, max_seqlen=max_kv_len, prefill_tokens=config.prefill_chunk_size,
+            max_slots=slots, decode_batches=tuple(batches),
             session=session, device=device, freeze_session=False, workspace=scratch,
         )
         excluded = {
@@ -731,7 +831,7 @@ def prepare_model(snapshot, config: PreparationConfig, *, progress=None, core_st
                 PreparedZonos3Prefill(
                     backbone, vocoder, audio_arena, audio_lengths, bp, speech_in,
                     completion, frame, sequence, None,
-                    prefill_tokens=config.prefill_chunk_size, terminal=False, session=session,
+                    prefill_tokens=config.prefill_chunk_size, terminal=False, max_slots=slots, session=session,
                 ),
                 "prefill", 1, cap, prefill_inputs, enabled=False,
             )
@@ -745,7 +845,7 @@ def prepare_model(snapshot, config: PreparationConfig, *, progress=None, core_st
                 PreparedZonos3Prefill(
                     backbone, vocoder, audio_arena, audio_lengths, bt, speech_in,
                     completion, frame, sequence, audio_pcm_buffers["audio_pcm_b1"],
-                    prefill_tokens=config.prefill_chunk_size, terminal=True, session=session,
+                    prefill_tokens=config.prefill_chunk_size, terminal=True, max_slots=slots, session=session,
                 ),
                 "terminal_prefill", 1, cap, prefill_inputs, enabled=False,
                 output_bindings=(OutputReadback("audio_pcm_b1"),),
@@ -762,6 +862,7 @@ def prepare_model(snapshot, config: PreparationConfig, *, progress=None, core_st
                 PreparedZonos3Decode(
                     backbone, vocoder, bd, completion, frame, sequence,
                     audio_pcm_buffers[f"audio_pcm_b{cap}"],
+                    batch_size=cap, max_slots=slots,
                     max_kv_len=max_kv_len, session=session,
                     voc_stream=voc_stream,
                 ),
@@ -782,7 +883,8 @@ def prepare_model(snapshot, config: PreparationConfig, *, progress=None, core_st
                 rname,
                 PreparedZonos3Resume(
                     backbone, vocoder, pool, requests, inputs, completion, frame, sequence,
-                    audio_pcm_buffers[f"audio_pcm_b{cap}"], session=session,
+                    audio_pcm_buffers[f"audio_pcm_b{cap}"],
+                    batch_size=cap, max_slots=slots, session=session,
                 ),
                 "resume", cap, 1, row_inputs, enabled=False,
                 output_bindings=(OutputReadback(f"audio_pcm_b{cap}"),),

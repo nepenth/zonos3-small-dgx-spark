@@ -1342,7 +1342,7 @@ class StreamingZonos3Vocoder(nn.Module):
         for blk in self.head_blocks:
             x = blk(x, sids)
         normed = self.head_norm(x.transpose(1, 2).float())
-        fl_m = (~is_flush).to(torch.float32).view(1, 1, 1)
+        fl_m = (~is_flush).to(torch.float32).view(-1, 1, 1)
         masked_specs = []
         for proj in self.head_outs:
             lm, ph = proj(normed).transpose(1, 2).chunk(2, dim=1)
